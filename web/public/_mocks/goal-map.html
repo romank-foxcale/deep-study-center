@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goals on the map</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<style>
+  :root { --bg: #0b0f17; --card: #131a26; --card2: #182131; --line: #263247; --fg: #e6eaf2; --mute: #8b95aa; --acc: #8fb3ff;
+          --learned: #3fb984; --known: #7f9cc4; --unexplored: #232b3a; --unexplored-edge: #303a4d; --goal: #f5c451; --goal2: #c792ea; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { max-width: 1240px; margin: 0 auto; padding: 18px 16px 0; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .mute { color: var(--mute); } .small { font-size: 13px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 6px; }
+  .tab { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; }
+  .tab.on { border-color: var(--acc); background: #1b2740; }
+  .why { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 14px; margin: 8px 0; font-size: 13px; }
+  .bar { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--mute); margin: 6px 0; }
+  .sw { width: 13px; height: 13px; border-radius: 3px; display: inline-block; vertical-align: -2px; margin-right: 5px; border: 1px solid #0006; }
+  .demo { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0 10px; font-size: 13px; }
+  .btn { background: #1d2a44; color: var(--fg); border: 1px solid var(--acc); border-radius: 10px; padding: 5px 11px; font: inherit; font-size: 13px; cursor: pointer; }
+  .btn.ghost { border-color: var(--line); background: var(--card); }
+  .stage { max-width: 1240px; margin: 0 auto; padding: 0 16px 30px; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+  @media (max-width: 920px) { .stage { grid-template-columns: 1fr; } }
+  .mapbox { background: #0d121c; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; position: relative; }
+  svg { display: block; width: 100%; height: 620px; }
+  .cell { cursor: pointer; transition: opacity .3s; } .cell:hover { filter: brightness(1.3); }
+  .new { animation: pop 1.4s ease-out; }
+  @keyframes pop { 0% { opacity: 0; } 30% { opacity: 1; stroke: #fff; stroke-width: 3px; } 100% { } }
+  .tip { position: absolute; pointer-events: none; background: #151d2b; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px;
+         font-size: 13px; max-width: 270px; box-shadow: 0 8px 24px #0008; z-index: 5; }
+  .tip b { display: block; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; align-self: start; position: sticky; top: 10px; }
+  .panel h2 { font-size: 17px; margin: 2px 0 6px; }
+  .eyebrow { font: 11px ui-monospace, Consolas, monospace; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; margin-top: 12px; }
+  .meter { height: 8px; background: var(--card2); border-radius: 999px; overflow: hidden; display: flex; margin: 6px 0 2px; }
+  .meter i { display: block; height: 100%; }
+  .blk { display: grid; grid-template-columns: 14px 1fr; gap: 8px; align-items: start; padding: 4px 0; font-size: 13.5px; }
+  .blk .d { width: 12px; height: 12px; border-radius: 3px; margin-top: 4px; }
+  .next { background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; margin-top: 6px; font-size: 13.5px; }
+  .pill { display: inline-block; font-size: 12px; border-radius: 999px; padding: 1px 9px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Goals on the map: 3 mock versions</h1>
+  <div class="mute small">A goal is a place on the map, in a direction. The goal agent finds its building blocks. Every cell is placed by
+    how much it moves you toward the goal: closer to it, or away from it. Try the buttons below: study something new and see where its cell lands.</div>
+  <div class="tabs" id="tabs"></div>
+  <div class="why" id="why"></div>
+  <div class="bar">
+    <span><i class="sw" style="background:var(--learned)"></i>learned</span>
+    <span><i class="sw" style="background:var(--known)"></i>known, not learned yet</span>
+    <span><i class="sw" style="background:var(--unexplored);border-color:var(--unexplored-edge)"></i>not explored</span>
+    <span><i class="sw" style="background:transparent;border:1.5px dashed var(--goal)"></i>a building block of the goal not on your map yet</span>
+  </div>
+  <div class="demo"><span class="mute">Study something new:</span>
+    <button class="btn" data-add="tok">“Teach me BPE tokenization”</button>
+    <button class="btn" data-add="gpt">Read “Let's build GPT from scratch”</button>
+    <button class="btn ghost" data-add="k8s">“Teach me Kubernetes basics”</button>
+    <button class="btn ghost" data-add="sql">Read a book chapter on SQL indexes</button>
+    <button class="btn ghost" id="reset">Reset</button>
+  </div>
+</header>
+<div class="stage">
+  <div class="mapbox" id="mapbox"><svg id="svg"></svg><div class="tip" id="tip" hidden></div></div>
+  <aside class="panel" id="panel"></aside>
+</div>
+
+<script>
+// ------------------------------------------------------------------ the sample: one cell per idea; how much each serves each goal
+const GOALS = {
+  ml: { id: 'ml', title: 'A top-level AI/ML engineer (like Karpathy)', color: 'var(--goal)', angle: -40,
+    direction: 'Build and train neural networks from first principles, understand LLMs end to end (tokens → transformer → training → inference), and ship them.',
+    missing: [['Backprop by hand (micrograd)', 'Write autograd for scalars, then for tensors.'], ['Training a GPT from scratch', 'The whole loop: data, model, loss, optimizer, sampling.'],
+              ['BPE tokenization', 'How text becomes token ids.'], ['Distributed training', 'Data and model parallelism across GPUs.'], ['Evaluating LLMs', 'Perplexity, benchmarks, and their traps.']] },
+  data: { id: 'data', title: 'Build reliable data systems', color: 'var(--goal2)', angle: 150,
+    direction: 'Design storage, replication and processing that stay correct under failure.',
+    missing: [['Consensus (Raft)', 'How replicas agree on one log.'], ['Stream processing', 'Process events as they arrive.']] },
+}
+const I = (id, title, state, rel, say) => ({ id, title, state, rel, say })
+// rel: how much the idea moves you toward each goal (0..1)
+let IDEAS = [
+  I('vectors', 'Vectors', 'learned', { ml: .55, data: .05 }, 'A list of numbers that points in a direction.'),
+  I('matmul', 'Matrix multiplication', 'learned', { ml: .7, data: .05 }, 'Rows times columns; the shapes must match.'),
+  I('dot', 'Dot product', 'learned', { ml: .6 }, 'Multiply number by number and add.'),
+  I('linear', 'Linear model', 'learned', { ml: .65 }, 'Weights times input, plus a bias.'),
+  I('relu', 'ReLU', 'learned', { ml: .6 }, 'Keeps positive values, zeros the rest.'),
+  I('mlp', 'Multi-layer network', 'learned', { ml: .8 }, 'Linear layers with nonlinearities between them.'),
+  I('loss', 'Loss function', 'learned', { ml: .75 }, 'One number for how wrong the model is.'),
+  I('grad', 'Gradient', 'learned', { ml: .8 }, 'How the loss changes with each weight.'),
+  I('gd', 'Gradient descent', 'learned', { ml: .8 }, 'Step every weight against its gradient.'),
+  I('backprop', 'Backpropagation', 'learned', { ml: .95 }, 'All gradients in one backward pass.'),
+  I('softmax', 'Softmax', 'learned', { ml: .8 }, 'Scores into weights that sum to 1.'),
+  I('xent', 'Cross-entropy', 'learned', { ml: .8 }, 'Minus the log of the right answer’s weight.'),
+  I('adam', 'Adam', 'known', { ml: .8 }, 'Momentum plus a step size per weight.'),
+  I('attention', 'Attention', 'known', { ml: .95 }, 'Weighted mix of other positions.'),
+  I('sdpa', 'Scaled dot-product attention', 'known', { ml: .95 }, 'q·k/√d, softmax, weighted sum of values.'),
+  I('mha', 'Multi-head attention', 'known', { ml: .95 }, 'Several attentions side by side.'),
+  I('embed', 'Token embeddings', 'known', { ml: .9 }, 'A learned vector per token.'),
+  I('posenc', 'Positional encoding', 'known', { ml: .85 }, 'Adds position to each embedding.'),
+  I('layernorm', 'Layer normalization', 'known', { ml: .8 }, 'Rescale each vector to mean 0, spread 1.'),
+  I('residual', 'Residual connection', 'known', { ml: .85 }, 'Add the input to the output.'),
+  I('block', 'Transformer block', 'unexplored', { ml: 1 }, 'Attention, MLP, residuals, norms.'),
+  I('kv', 'KV cache', 'unexplored', { ml: .85 }, 'Keep old keys and values while generating.'),
+  I('quant', 'Quantization', 'unexplored', { ml: .6, data: .1 }, 'Fewer bits per weight.'),
+  I('repl', 'Replication', 'known', { data: .9, ml: .05 }, 'Copies of data on several machines.'),
+  I('part', 'Partitioning', 'unexplored', { data: .9, ml: .1 }, 'Split a dataset across machines.'),
+  I('tx', 'Transactions', 'unexplored', { data: .85 }, 'All writes or none.'),
+  I('consist', 'Consistency models', 'unexplored', { data: .9 }, 'What a reader sees after a write.'),
+  I('btree', 'B-trees', 'learned', { data: .7 }, 'The index inside most databases.'),
+  I('http', 'HTTP basics', 'learned', { data: .2, ml: .05 }, 'Requests and responses on the web.'),
+  I('git', 'Git branching', 'learned', { ml: .1, data: .1 }, 'Commits, branches, merges.'),
+]
+let LINKS = [['vectors', 'dot'], ['vectors', 'matmul'], ['matmul', 'linear'], ['dot', 'linear'], ['linear', 'mlp'], ['relu', 'mlp'], ['loss', 'grad'],
+  ['grad', 'gd'], ['mlp', 'backprop'], ['grad', 'backprop'], ['softmax', 'xent'], ['loss', 'xent'], ['gd', 'adam'], ['softmax', 'attention'], ['dot', 'attention'],
+  ['attention', 'sdpa'], ['sdpa', 'mha'], ['matmul', 'mha'], ['embed', 'posenc'], ['mha', 'block'], ['layernorm', 'block'], ['residual', 'block'], ['mlp', 'block'],
+  ['posenc', 'block'], ['attention', 'kv'], ['matmul', 'quant'], ['part', 'repl'], ['repl', 'consist'], ['tx', 'consist'], ['btree', 'tx'], ['http', 'repl']]
+const ADDS = {
+  tok: { idea: I('tok', 'BPE tokenization', 'known', { ml: .9 }, 'Merge the most frequent pairs into new tokens.'), links: [['tok', 'embed']], fills: 'BPE tokenization' },
+  gpt: { idea: I('gpt', 'Training a GPT from scratch', 'known', { ml: 1 }, 'Data, model, loss, optimizer, sampling.'), links: [['block', 'gpt'], ['adam', 'gpt'], ['xent', 'gpt']], fills: 'Training a GPT from scratch' },
+  k8s: { idea: I('k8s', 'Kubernetes basics', 'known', { ml: .15, data: .3 }, 'Run containers on a cluster.'), links: [['http', 'k8s']] },
+  sql: { idea: I('sqlidx', 'SQL indexes', 'known', { data: .75 }, 'Find rows without reading the whole table.'), links: [['btree', 'sqlidx']] },
+}
+const BASE = { ideas: IDEAS.map(x => ({ ...x })), links: LINKS.map(x => [...x]), missing: Object.fromEntries(Object.entries(GOALS).map(([k, g]) => [k, g.missing.map(m => [...m])])) }
+
+// ------------------------------------------------------------------ layout: links + a pull toward each goal by how much a cell serves it
+const R = 17, S = 19, W3 = Math.sqrt(3), RIM = 330
+let view = 'A', active = 'ml', lastAdded = null, nodes = [], byId = new Map(), hexOf = new Map(), ghosts = []
+const COLOR = { learned: 'var(--learned)', known: 'var(--known)', unexplored: 'var(--unexplored)' }
+const LABEL = { learned: 'learned', known: 'known, not learned yet', unexplored: 'not explored' }
+const goalsShown = () => view === 'C' ? ['ml', 'data'] : [active]
+const goalAngle = g => view === 'B' ? -90 : GOALS[g].angle  // B turns the map so the goal is up
+const goalPos = g => { const a = goalAngle(g) * Math.PI / 180; return [Math.cos(a) * RIM, Math.sin(a) * RIM] }
+
+function layout() {
+  const prev = new Map(nodes.map(n => [n.id, n]))
+  nodes = IDEAS.map(d => { const p = prev.get(d.id); return { ...d, x: p ? p.x : undefined, y: p ? p.y : undefined } })
+  byId = new Map(nodes.map(n => [n.id, n]))
+  const gs = goalsShown()
+  // along each goal's direction, a cell wants a place that depends on how much it serves the goal:
+  // a building block goes forward (toward the goal), a side road backward; links still keep neighbours together
+  const pull = alpha => {
+    for (const g of gs) {
+      const a = goalAngle(g) * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a)
+      for (const n of nodes) {
+        const rel = n.rel[g] ?? 0, target = (rel - 0.45) * 520, proj = n.x * ux + n.y * uy
+        const f = (target - proj) * 0.09 * alpha
+        n.vx += ux * f; n.vy += uy * f
+      }
+    }
+  }
+  const sim = d3.forceSimulation(nodes)
+    .force('link', d3.forceLink(LINKS.map(([a, b]) => ({ source: a, target: b }))).id(d => d.id).distance(2 * R).strength(0.7))
+    .force('charge', d3.forceManyBody().strength(-34).distanceMax(150))
+    .force('collide', d3.forceCollide(R + 0.5))
+    .force('x', d3.forceX(0).strength(0.012)).force('y', d3.forceY(0).strength(0.012))
+    .force('goal', pull).stop()
+  for (let i = 0; i < 420; i++) sim.tick()
+  // snap to hexes, the most linked first
+  const round = (x, y) => { const q = (W3 / 3 * x - y / 3) / S, r = (2 / 3 * y) / S; let rx = Math.round(q), rz = Math.round(r); const ry = Math.round(-q - r)
+    const dx = Math.abs(rx - q), dz = Math.abs(rz - r), dy = Math.abs(ry + q + r); if (dx > dy && dx > dz) rx = -ry - rz; else if (dz > dy) rz = -rx - ry; return [rx, rz] }
+  const pix = (q, r) => [S * W3 * (q + r / 2), S * 1.5 * r]
+  const used = new Set(), key = (q, r) => q + ',' + r
+  const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]
+  const free = (q, r) => { if (!used.has(key(q, r))) return [q, r]; for (let k = 1; k < 20; k++) { let c = [q - k, r + k]; for (const [dq, dr] of DIRS) for (let i = 0; i < k; i++) { if (!used.has(key(...c))) return c; c = [c[0] + dq, c[1] + dr] } } }
+  const deg = new Map(); LINKS.forEach(([a, b]) => { deg.set(a, (deg.get(a) || 0) + 1); deg.set(b, (deg.get(b) || 0) + 1) })
+  hexOf = new Map()
+  for (const n of [...nodes].sort((a, b) => (deg.get(b.id) || 0) - (deg.get(a.id) || 0))) {
+    const [q, r] = free(...round(n.x, n.y)); used.add(key(q, r)); const [x, y] = pix(q, r); hexOf.set(n.id, { x, y })
+  }
+  // the goal's missing building blocks: ghost hexes on the way from the land to the goal
+  ghosts = []
+  for (const g of gs) {
+    const a = goalAngle(g) * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a)
+    const reach = Math.max(...[...hexOf.values()].map(p => p.x * ux + p.y * uy))
+    const [gx, gy] = [ux * (reach + S * W3 * 4.2), uy * (reach + S * W3 * 4.2)]
+    const mine = nodes.filter(n => (n.rel[g] || 0) > 0.7).map(n => hexOf.get(n.id))
+    const cx = d3.mean(mine, p => p.x) ?? 0, cy = d3.mean(mine, p => p.y) ?? 0
+    GOALS[g].missing.forEach((m, i) => {
+      const t = 0.62 + 0.07 * i, jit = (i % 2 ? 1 : -1) * 30 * Math.ceil(i / 2)
+      const ang = Math.atan2(gy - cy, gx - cx), px = cx + (gx - cx) * t - Math.sin(ang) * jit, py = cy + (gy - cy) * t + Math.cos(ang) * jit
+      const [q, r] = free(...round(px, py)); used.add(key(q, r)); const [x, y] = pix(q, r)
+      ghosts.push({ goal: g, title: m[0], say: m[1], x, y })
+    })
+    const [q, r] = free(...round(gx, gy)); used.add(key(q, r)); GOALS[g].hex = pix(q, r)
+  }
+}
+
+// ------------------------------------------------------------------ drawing
+const svg = d3.select('#svg'), tip = document.getElementById('tip'), panel = document.getElementById('panel')
+let zoom, root
+const hex = (x, y, s = S * 0.95) => d3.range(6).map(i => { const a = Math.PI / 180 * (60 * i - 30); return [x + s * Math.cos(a), y + s * Math.sin(a)].join(',') }).join(' ')
+
+function draw() {
+  svg.selectAll('*').remove()
+  const defs = svg.append('defs')
+  root = svg.append('g')
+  const gs = goalsShown()
+  for (const g of gs) {  // the way to the goal: a soft glow from the middle of your land toward it
+    const id = 'glow-' + g, [gx, gy] = GOALS[g].hex
+    const grad = defs.append('radialGradient').attr('id', id).attr('gradientUnits', 'userSpaceOnUse').attr('cx', gx).attr('cy', gy).attr('r', view === 'B' ? 520 : 380)
+    grad.append('stop').attr('offset', '0%').attr('stop-color', g === 'ml' ? '#f5c451' : '#c792ea').attr('stop-opacity', view === 'B' ? .22 : .16)
+    grad.append('stop').attr('offset', '100%').attr('stop-color', '#000').attr('stop-opacity', 0)
+    root.append('circle').attr('cx', gx).attr('cy', gy).attr('r', view === 'B' ? 520 : 380).attr('fill', `url(#${id})`)
+  }
+  // B: a compass arrow and the "next moves" (cells next to your land, toward the goal)
+  const frontier = new Set()
+  if (view === 'B') {
+    const learned = new Set(nodes.filter(n => n.state === 'learned').map(n => n.id))
+    for (const [a, b] of LINKS) {
+      for (const [x, y] of [[a, b], [b, a]]) if (learned.has(x) && !learned.has(y) && (byId.get(y)?.rel[active] || 0) > 0.6) frontier.add(y)
+    }
+  }
+  root.append('g').selectAll('polygon').data(ghosts).join('polygon').attr('points', d => hex(d.x, d.y))
+    .attr('fill', 'transparent').attr('stroke', d => GOALS[d.goal].color).attr('stroke-width', 1.4).attr('stroke-dasharray', '4 3').attr('class', 'cell')
+    .on('mousemove', (e, d) => showTip(e, `<b>${d.title}</b><span class="mute">A building block of “${GOALS[d.goal].title}”, not on your map yet. ${d.say}</span>`))
+    .on('mouseleave', () => { tip.hidden = true })
+  const cells = root.append('g').selectAll('polygon').data(nodes).join('polygon')
+    .attr('points', n => hex(hexOf.get(n.id).x, hexOf.get(n.id).y))
+    .attr('fill', n => COLOR[n.state]).attr('stroke', n => frontier.has(n.id) ? 'var(--goal)' : n.state === 'unexplored' ? 'var(--unexplored-edge)' : '#0b0f17')
+    .attr('stroke-width', n => frontier.has(n.id) ? 2.4 : 1)
+    .attr('opacity', n => view === 'B' ? 0.35 + 0.65 * Math.max(...gs.map(g => n.rel[g] || 0)) : 1)
+    .attr('class', n => 'cell' + (n.id === lastAdded ? ' new' : ''))
+    .on('mousemove', (e, n) => {
+      const rel = n.rel[active] || 0
+      const dir = rel > 0.75 ? 'right on the way to your goal' : rel > 0.45 ? 'on the way to your goal' : rel > 0.2 ? 'a side road' : 'away from your goal'
+      showTip(e, `<b>${n.title}</b><span class="pill" style="border-color:${COLOR[n.state]}">${LABEL[n.state]}</span> <span class="small">${dir}</span><div class="mute">${n.say}</div>`)
+    }).on('mouseleave', () => { tip.hidden = true })
+  if (view === 'C') {  // which goal a cell serves: a thin ring in that goal's color
+    root.append('g').selectAll('polygon').data(nodes.filter(n => Math.max(n.rel.ml || 0, n.rel.data || 0) > 0.6)).join('polygon')
+      .attr('points', n => hex(hexOf.get(n.id).x, hexOf.get(n.id).y, S * 0.62)).attr('fill', 'none').attr('pointer-events', 'none')
+      .attr('stroke', n => (n.rel.ml || 0) >= (n.rel.data || 0) ? 'var(--goal)' : 'var(--goal2)').attr('stroke-width', 1.4).attr('opacity', .8)
+  }
+  for (const g of gs) {  // the goal itself: a star on the rim
+    const [gx, gy] = GOALS[g].hex
+    const gg = root.append('g').attr('class', 'cell').on('click', () => { active = g; draw(); goalPanel() })
+    gg.append('polygon').attr('points', hex(gx, gy, S * 1.25)).attr('fill', '#1b1a10').attr('stroke', GOALS[g].color).attr('stroke-width', 2.2)
+    gg.append('text').attr('x', gx).attr('y', gy + 7).attr('text-anchor', 'middle').attr('font-size', 20).attr('fill', GOALS[g].color).text('★')
+    gg.append('text').attr('x', gx).attr('y', gy + S * 2.1).attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', GOALS[g].color)
+      .attr('paint-order', 'stroke').attr('stroke', '#0b0f17').attr('stroke-width', 3).text(GOALS[g].title.length > 34 ? GOALS[g].title.slice(0, 32) + '…' : GOALS[g].title)
+  }
+  if (view === 'B') {
+    root.append('text').attr('x', GOALS[active].hex[0]).attr('y', GOALS[active].hex[1] - S * 2).attr('text-anchor', 'middle').attr('fill', 'var(--goal)').attr('font-size', 12).text('▲ toward your goal')
+  }
+  zoom = d3.zoom().scaleExtent([0.4, 3]).on('zoom', e => root.attr('transform', e.transform))
+  svg.call(zoom)
+  const pts = [...hexOf.values(), ...ghosts, ...gs.map(g => ({ x: GOALS[g].hex[0], y: GOALS[g].hex[1] }))]
+  const x0 = d3.min(pts, p => p.x) - 50, x1 = d3.max(pts, p => p.x) + 50, y0 = d3.min(pts, p => p.y) - 50, y1 = d3.max(pts, p => p.y) + 60
+  const box = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, Wd = svg.node().clientWidth, H = svg.node().clientHeight
+  const k = Math.min(Wd / (box.width + 40), H / (box.height + 40), 1.6)
+  svg.call(zoom.transform, d3.zoomIdentity.translate(Wd / 2 - k * (box.x + box.width / 2), H / 2 - k * (box.y + box.height / 2)).scale(k))
+}
+
+function showTip(e, html) {
+  const b = document.getElementById('mapbox').getBoundingClientRect()
+  tip.innerHTML = html; tip.hidden = false
+  tip.style.left = Math.min(e.clientX - b.left + 14, b.width - tip.offsetWidth - 8) + 'px'; tip.style.top = Math.min(e.clientY - b.top + 14, b.height - tip.offsetHeight - 8) + 'px'
+}
+
+function goalPanel(note) {
+  const g = GOALS[active]
+  const mine = nodes.filter(n => (n.rel[active] || 0) > 0.6)
+  const c = s => mine.filter(n => n.state === s).length, total = mine.length + g.missing.length
+  const learned = new Set(nodes.filter(n => n.state === 'learned').map(n => n.id))
+  const next = mine.filter(n => n.state !== 'learned' && LINKS.some(([a, b]) => b === n.id && learned.has(a))).sort((a, b) => b.rel[active] - a.rel[active]).slice(0, 3)
+  panel.innerHTML = `<span class="pill" style="border-color:${g.color};color:${g.color}">★ goal</span>
+    <h2>${g.title}</h2>
+    ${note ? `<div class="next" style="border-color:${g.color}">${note}</div>` : ''}
+    <div class="eyebrow">The direction (from the goal agent)</div><div class="small">${g.direction}</div>
+    <div class="eyebrow">Building blocks: ${c('learned')} of ${total} learned</div>
+    <div class="meter"><i style="width:${c('learned') / total * 100}%;background:var(--learned)"></i><i style="width:${c('known') / total * 100}%;background:var(--known)"></i><i style="width:${c('unexplored') / total * 100}%;background:#3a4558"></i></div>
+    <div class="small mute">${c('learned')} learned · ${c('known')} started · ${c('unexplored')} on the map, not explored · ${g.missing.length} not on your map yet</div>
+    <div class="eyebrow">Next moves toward it</div>
+    ${next.map(n => `<div class="next"><b>${n.title}</b> <span class="small mute">· ${LABEL[n.state]}</span><div class="small mute">${n.say}</div></div>`).join('') || '<div class="small mute">Learn a cell next to your land.</div>'}
+    <div class="eyebrow">Not on your map yet</div>
+    ${g.missing.map(m => `<div class="blk"><i class="d" style="border:1.5px dashed ${g.color}"></i><div><b>${m[0]}</b><div class="small mute">${m[1]}</div></div></div>`).join('')}
+    ${view === 'C' ? '<div class="small mute" style="margin-top:8px">Click the other star to switch the active goal.</div>' : ''}`
+}
+
+const VIEWS = {
+  A: { name: 'A · Destination', why: '<b>A · Destination.</b> The goal is a star at the edge of the map. Cells that move you toward it are pulled to its side; cells that do not drift to the other side. The goal’s missing building blocks wait as dashed gold hexes on the way. The panel shows the goal agent’s direction, how much of the way you have, and the next moves.' },
+  B: { name: 'B · Compass (goal is “up”)', why: '<b>B · Compass.</b> The map turns so your goal is always up. Cells fade the less they serve the goal. Gold edges mark your next moves: cells next to what you learned, on the way to the goal. Up means progress.' },
+  C: { name: 'C · Several goals', why: '<b>C · Several goals.</b> Each goal is a star at its own edge. A cell sits between the goals it serves; a small inner ring in a goal’s color shows which one. Click a star to make it the active goal in the panel.' },
+}
+const tabs = document.getElementById('tabs')
+tabs.innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="tab" data-v="${k}">${v.name}</button>`).join('')
+tabs.querySelectorAll('.tab').forEach(b => b.onclick = () => { view = b.dataset.v; active = 'ml'; lastAdded = null; select() })
+function select() {
+  tabs.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.v === view))
+  document.getElementById('why').innerHTML = VIEWS[view].why
+  layout(); draw(); goalPanel()
+}
+document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
+  const a = ADDS[b.dataset.add]
+  if (IDEAS.some(x => x.id === a.idea.id)) return
+  IDEAS.push({ ...a.idea }); LINKS.push(...a.links.map(x => [...x])); lastAdded = a.idea.id
+  for (const g of Object.values(GOALS)) g.missing = g.missing.filter(m => m[0] !== a.fills)
+  const best = Object.keys(GOALS).sort((x, y) => (a.idea.rel[y] || 0) - (a.idea.rel[x] || 0))[0]
+  const rel = a.idea.rel[active] || 0
+  layout(); draw()
+  goalPanel(`<b>${a.idea.title}</b> joined your map ${rel > 0.6 ? `<b>close to your goal</b>: it is ${a.fills ? 'one of its building blocks' : 'on the way'}.` : `<b>away from this goal</b>${view === 'C' && best !== active ? `, toward “${GOALS[best].title}”` : ': it does not move you toward it'}.`}`)
+})
+document.getElementById('reset').onclick = () => {
+  IDEAS = BASE.ideas.map(x => ({ ...x, rel: { ...x.rel } })); LINKS = BASE.links.map(x => [...x])
+  for (const k of Object.keys(GOALS)) GOALS[k].missing = BASE.missing[k].map(m => [...m])
+  lastAdded = null; nodes = []; select()
+}
+select()
+</script>
+</body>
+</html>

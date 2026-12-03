@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formula graph mocks</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<style>
+  :root { --bg: #0b0f17; --card: #131a26; --card2: #182131; --line: #263247; --fg: #e6eaf2; --mute: #8b95aa; --acc: #8fb3ff;
+          --z: #6fa8ff; --t: #c792ea; --e: #e8a35a; --s: #5fd0b0; --p: #f07fa8; --h: #d6c36a; --l: #ff8a65; --y: #9ad06a;
+          --bad: #ff6b6b; --ok: #59d38c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 18px 16px 6px; max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .mute { color: var(--mute); } .small { font-size: 13px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+  .tab { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; }
+  .tab.on { border-color: var(--acc); background: #1b2740; }
+  main { max-width: 980px; margin: 0 auto; padding: 0 16px 40px; }
+  .why { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 10px 0 16px; }
+  /* graph */
+  .graph { position: relative; margin: 8px auto 0; }
+  .graph svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+  .node { position: absolute; transform: translateX(-50%); background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 8px 12px 6px; text-align: center; min-width: 150px; transition: opacity .15s, border-color .15s, box-shadow .15s; cursor: pointer; }
+  .node .lab { font: 12px ui-monospace, Consolas, monospace; color: var(--mute); }
+  .node .val { font-size: 13px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .node.dim { opacity: .28; } .node.hot { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; }
+  .node.sel { border-color: var(--acc); background: #172238; }
+  .node.broken { border-color: var(--bad); }
+  .edge { fill: none; stroke-width: 1.8; transition: opacity .15s; } .edge.dim { opacity: .12; }
+  .scrub { border-bottom: 2px dotted currentColor; cursor: ew-resize; padding: 0 1px; user-select: none; touch-action: none; }
+  .scrub:hover { background: #ffffff12; border-radius: 4px; }
+  /* pills */
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+  .pill { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--card); font-size: 13px; white-space: nowrap; }
+  .pill b { font-variant-numeric: tabular-nums; } .pill.out { border-style: dashed; }
+  .pill .scrub { font-weight: 700; }
+  /* what if */
+  .wrap2 { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+  @media (max-width: 860px) { .wrap2 { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; position: sticky; top: 10px; }
+  .panel h3 { margin: 0 0 6px; font-size: 15px; }
+  .opt { display: block; width: 100%; text-align: left; background: var(--card2); color: var(--fg); border: 1px solid var(--line);
+         border-radius: 10px; padding: 7px 10px; margin: 6px 0; cursor: pointer; font: inherit; }
+  .opt.on { border-color: var(--acc); }
+  .opt .mute { font-size: 12px; display: block; }
+  .two { display: flex; gap: 10px; justify-content: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .two .real { color: var(--mute); } .two .yours { color: var(--acc); } .two .bad { color: var(--bad); }
+  .note { font-size: 13px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #2a1b20; border: 1px solid #5a2a33; }
+  .note.good { background: #16261d; border-color: #285a3a; }
+  /* bars */
+  .bars { display: flex; gap: 16px; align-items: flex-end; height: 120px; margin: 12px 0 4px; padding: 0 6px; border-bottom: 1px solid var(--line); }
+  .bar { flex: 1; display: flex; gap: 3px; align-items: flex-end; height: 100%; position: relative; }
+  .bar i { display: block; flex: 1; border-radius: 4px 4px 0 0; min-height: 1px; transition: height .12s; }
+  .bar i.r { background: #8b95aa55; border: 1px dashed #8b95aa; } .bar i.y { background: var(--p); }
+  .bar i.neg { background: var(--bad); }
+  .barlab { display: flex; gap: 16px; padding: 2px 6px; font-size: 12px; color: var(--mute); } .barlab span { flex: 1; text-align: center; }
+  /* steps (C) */
+  .steps { max-width: 560px; margin: 0 auto; }
+  .ins { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+  .ins label { display: grid; grid-template-columns: 110px 1fr 46px; gap: 8px; align-items: center; font-size: 13px; margin: 4px 0; }
+  .ins input[type=range] { width: 100%; accent-color: var(--acc); }
+  .row { display: grid; grid-template-columns: 26px 1fr; gap: 10px; margin: 0 0 6px; }
+  .row .num { width: 26px; height: 26px; border-radius: 50%; background: var(--card2); border: 1px solid var(--line); display: grid; place-items: center; font-size: 12px; color: var(--mute); margin-top: 8px; }
+  .row .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+  .row .card.broken { border-color: var(--bad); }
+  .uses { font-size: 12px; color: var(--mute); }
+  .uses span { border-radius: 6px; padding: 0 5px; margin-left: 4px; background: var(--card2); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chip { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; background: var(--card2); color: var(--fg); cursor: pointer; }
+  .chip.on { border-color: var(--acc); color: var(--acc); }
+  .arrow { text-align: left; padding-left: 9px; color: var(--line); line-height: 1; margin: -2px 0 2px; }
+  .lessonbox { background: var(--card); border: 1px dashed var(--line); border-radius: 12px; padding: 10px 14px; margin-top: 22px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Formula graph: 3 mock versions</h1>
+  <div class="mute small">Example: softmax and what it feeds. Every number is computed live. Drag a dotted value left or right.</div>
+  <div class="tabs" id="tabs"></div>
+</header>
+<main id="main"></main>
+
+<script>
+// ------------------------------------------------------------------ the model: softmax and what it feeds
+const S = { z: [2.0, 1.0, -1.0], T: 1.0, y: 0 }
+const RANGE = { z: [-4, 4], T: [0.1, 4] }
+// "What if": one part of one formula changed; null = the real formula
+const WHATIF = {
+  e: [
+    { id: 'pow2', tex: '2^{z_i / T}', f: x => Math.pow(2, x), why: 'Still positive and still keeps the order, so softmax still works. The weights are softer: base 2 grows slower than e. It is the same as a larger T.', ok: true },
+    { id: 'sq', tex: '(z_i / T)^2', f: x => x * x, why: 'A negative score now gives a large weight: z = -1 and z = 1 get the same weight. The order of the scores is lost.', ok: false },
+    { id: 'id', tex: 'z_i / T', f: x => x, why: 'A negative score gives a negative "probability". The sum can be zero, and then p is undefined.', ok: false },
+  ],
+  S: [
+    { id: 'max', tex: '\\max_j e_j', g: e => Math.max(...e), why: 'The weights no longer sum to 1, so p is not a probability. The largest one is always exactly 1.', ok: false },
+    { id: 'n', tex: '3', g: e => 3, why: 'Dividing by a fixed number does not normalize: the sum of p moves with the scores.', ok: false },
+  ],
+  T: [
+    { id: 'mul', tex: 'z_i \\cdot T', t: (z, T) => z * T, why: 'Now a larger T makes the weights sharper, not softer: the opposite of temperature.', ok: true },
+  ],
+}
+let pick = { e: null, S: null, T: null }  // the changed part per node
+let sel = 'e'
+
+function compute(p) {
+  const tf = p.T ? p.T.t : (z, T) => z / T
+  const ef = p.e ? p.e.f : Math.exp
+  const x = S.z.map(z => tf(z, S.T))
+  const e = x.map(ef)
+  const Ssum = p.S ? p.S.g(e) : e.reduce((a, b) => a + b, 0)
+  const pr = e.map(v => v / Ssum)
+  const H = -pr.reduce((a, v) => a + (v > 0 ? v * Math.log(v) : 0), 0)
+  const L = pr[S.y] > 0 ? -Math.log(pr[S.y]) : Infinity
+  const sum = pr.reduce((a, b) => a + b, 0)
+  const broken = pr.some(v => !(v >= 0)) || Math.abs(sum - 1) > 1e-6
+  return { x, e, S: Ssum, p: pr, H, L, sum, broken }
+}
+const real = () => compute({ e: null, S: null, T: null })
+const yours = () => compute(pick)
+const changed = () => Object.values(pick).some(Boolean)
+
+const f2 = v => !Number.isFinite(v) ? '∞' : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)
+const vec = a => `(${a.map(f2).join(', ')})`
+
+// the nodes: symbol, label, TeX (with the changed part), what it uses, its value text
+const NODES = [
+  { id: 'z', col: 'z', lab: 'the scores', uses: [], tex: () => `z = (\\htmlClass{sz0}{z_1},\\; \\htmlClass{sz1}{z_2},\\; \\htmlClass{sz2}{z_3})`, val: r => '' },
+  { id: 'T', col: 't', lab: 'temperature', uses: [], tex: () => `T = \\htmlClass{sT}{${f2(S.T)}}`, val: r => '' },
+  { id: 'e', col: 'e', lab: 'make every score positive', uses: ['z', 'T'],
+    tex: () => `e_i = ${pick.e ? pick.e.tex.replace('z_i / T', pick.T ? pick.T.tex : 'z_i / T') : `\\exp(${pick.T ? pick.T.tex : 'z_i / T'})`}`, val: r => vec(r.e) },
+  { id: 'S', col: 's', lab: 'the total', uses: ['e'], tex: () => `S = ${pick.S ? pick.S.tex : '\\sum_j e_j'}`, val: r => f2(r.S) },
+  { id: 'p', col: 'p', lab: 'softmax: the weights', uses: ['e', 'S'], tex: () => `p_i = \\dfrac{e_i}{S}`, val: r => vec(r.p) },
+  { id: 'H', col: 'h', lab: 'how spread the weights are', uses: ['p'], tex: () => `H = -\\sum_i p_i \\log p_i`, val: r => f2(r.H) },
+  { id: 'L', col: 'l', lab: 'loss for the true class', uses: ['p'], tex: () => `L = -\\log p_{\\htmlClass{sy}{${S.y + 1}}}`, val: r => f2(r.L) },
+]
+const COLOR = { z: 'var(--z)', t: 'var(--t)', e: 'var(--e)', s: 'var(--s)', p: 'var(--p)', h: 'var(--h)', l: 'var(--l)' }
+// where each node sits (x as a fraction of the width, row)
+const POS = { z: [0.36, 0], T: [0.78, 0], e: [0.5, 1], S: [0.75, 2], p: [0.5, 3], H: [0.27, 4], L: [0.73, 4] }
+const ROW = 118
+
+function tex(el, t) { katex.render(t, el, { throwOnError: false, trust: true, strict: 'ignore' }) }
+
+// ------------------------------------------------------------------ scrubbing: drag a value left/right
+function scrub(el, get, set, step, min, max) {
+  el.classList.add('scrub')
+  el.addEventListener('pointerdown', ev => {
+    ev.preventDefault(); ev.stopPropagation()
+    const x0 = ev.clientX, v0 = get()  // on the window: the formula is drawn again while you drag
+    document.body.style.cursor = 'ew-resize'
+    const move = e => { const v = Math.min(max, Math.max(min, v0 + Math.round((e.clientX - x0) / 6) * step)); set(+v.toFixed(2)); draw() }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.style.cursor = '' }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  })
+}
+function wireScrubs(root) {
+  S.z.forEach((_, i) => root.querySelectorAll('.sz' + i).forEach(el => scrub(el, () => S.z[i], v => S.z[i] = v, 0.1, ...RANGE.z)))
+  root.querySelectorAll('.sT').forEach(el => scrub(el, () => S.T, v => S.T = v, 0.05, ...RANGE.T))
+  root.querySelectorAll('.sy').forEach(el => { el.classList.add('scrub'); el.onclick = e => { e.stopPropagation(); S.y = (S.y + 1) % 3; draw() } })
+}
+
+// ------------------------------------------------------------------ version A and B: the flow graph
+function graph(host, width, withWhatIf) {
+  const g = document.createElement('div'); g.className = 'graph'; g.style.width = width + 'px'; g.style.height = (ROW * 4 + 90) + 'px'
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); g.appendChild(svg)
+  host.appendChild(g)
+  const els = {}
+  for (const n of NODES) {
+    const d = document.createElement('div'); d.className = 'node'; d.dataset.id = n.id
+    d.style.left = (POS[n.id][0] * width) + 'px'; d.style.top = (POS[n.id][1] * ROW) + 'px'
+    d.innerHTML = `<div class="f" style="color:${COLOR[n.col]}"></div><div class="lab">${n.lab}</div><div class="val"></div>`
+    d.onmouseenter = () => hover(n.id, true); d.onmouseleave = () => hover(n.id, false)
+    if (withWhatIf) d.onclick = () => { sel = n.id; draw() }
+    g.appendChild(d); els[n.id] = d
+  }
+  const ups = id => { const out = new Set([id]); let grew = true; while (grew) { grew = false; for (const n of NODES) if (out.has(n.id)) for (const u of n.uses) if (!out.has(u)) { out.add(u); grew = true } } return out }
+  const downs = id => { const out = new Set([id]); let grew = true; while (grew) { grew = false; for (const n of NODES) if (!out.has(n.id) && n.uses.some(u => out.has(u))) { out.add(n.id); grew = true } } return out }
+  function hover(id, on) {
+    const keep = on ? new Set([...ups(id), ...downs(id)]) : null
+    for (const n of NODES) els[n.id].classList.toggle('dim', !!keep && !keep.has(n.id))
+    svg.querySelectorAll('.edge').forEach(p => p.classList.toggle('dim', !!keep && !(keep.has(p.dataset.a) && keep.has(p.dataset.b))))
+    for (const n of NODES) els[n.id].classList.toggle('hot', on && n.id === id)
+  }
+  function render() {
+    const r = real(), y = yours()
+    for (const n of NODES) {
+      const d = els[n.id]
+      tex(d.querySelector('.f'), n.tex())
+      const v = d.querySelector('.val')
+      const rv = n.val(r), yv = n.val(y)
+      if (!rv) v.innerHTML = ''
+      else if (withWhatIf && changed() && rv !== yv) v.innerHTML = `<div class="two"><span class="real">real ${rv}</span><span class="${y.broken && 'pS'.includes(n.id) ? 'bad' : 'yours'}">yours ${yv}</span></div>`
+      else v.textContent = '= ' + yv
+      d.classList.toggle('sel', withWhatIf && sel === n.id)
+      const half = d.offsetWidth / 2  // keep the node inside the graph on a narrow screen
+      d.style.left = Math.min(width - half, Math.max(half, POS[n.id][0] * width)) + 'px'
+      d.classList.toggle('broken', withWhatIf && changed() && y.broken && n.id === 'p')
+    }
+    // arrows from the bottom of a node to the top of the next, with a corner, in the source's color
+    svg.innerHTML = ''
+    const box = g.getBoundingClientRect()
+    for (const n of NODES) for (const u of n.uses) {
+      const a = els[u].getBoundingClientRect(), b = els[n.id].getBoundingClientRect()
+      const x1 = a.left + a.width / 2 - box.left, y1 = a.bottom - box.top, x2 = b.left + b.width / 2 - box.left + (n.uses.length > 1 ? (n.uses.indexOf(u) - 0.5) * 40 : 0), y2 = b.top - box.top
+      const my = y1 + (y2 - y1) * 0.45
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      p.setAttribute('d', `M${x1},${y1} V${my - 8} Q${x1},${my} ${x1 + Math.sign(x2 - x1) * 8},${my} H${x2 - Math.sign(x2 - x1) * 8} Q${x2},${my} ${x2},${my + 8} V${y2 - 6}`)
+      const col = COLOR[NODES.find(m => m.id === u).col]
+      p.setAttribute('stroke', col); p.setAttribute('class', 'edge'); p.dataset.a = u; p.dataset.b = n.id
+      svg.appendChild(p)
+      const h = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      h.setAttribute('d', `M${x2 - 5},${y2 - 8} L${x2},${y2 - 1} L${x2 + 5},${y2 - 8} Z`); h.setAttribute('fill', col); h.setAttribute('class', 'edge'); h.dataset.a = u; h.dataset.b = n.id
+      svg.appendChild(h)
+    }
+    wireScrubs(g)
+  }
+  return render
+}
+
+function pills(host) {
+  const r = yours()
+  host.innerHTML = `<div class="pills">
+    ${S.z.map((z, i) => `<span class="pill" style="color:var(--z)">z<sub>${i + 1}</sub> score <b class="pz" data-i="${i}">${f2(z)}</b></span>`).join('')}
+    <span class="pill" style="color:var(--t)">T temperature <b class="pt">${f2(S.T)}</b></span>
+  </div><div class="pills">
+    <span class="pill out" style="color:var(--p)">p softmax <b>${vec(r.p)}</b></span>
+    <span class="pill out" style="color:var(--h)">H spread <b>${f2(r.H)}</b></span>
+    <span class="pill out" style="color:var(--l)">L loss <b>${f2(r.L)}</b></span>
+  </div>`
+  host.querySelectorAll('.pz').forEach(el => scrub(el, () => S.z[+el.dataset.i], v => S.z[+el.dataset.i] = v, 0.1, ...RANGE.z))
+  host.querySelectorAll('.pt').forEach(el => scrub(el, () => S.T, v => S.T = v, 0.05, ...RANGE.T))
+}
+
+function bars(host) {
+  const r = real(), y = yours(), top = Math.max(1, ...y.p.map(Math.abs))
+  host.innerHTML = `<div class="bars">${r.p.map((rv, i) => `<div class="bar">
+      ${changed() ? `<i class="r" style="height:${rv / top * 100}%"></i>` : ''}
+      <i class="y ${y.p[i] < 0 ? 'neg' : ''}" style="height:${Math.abs(y.p[i]) / top * 100}%"></i></div>`).join('')}</div>
+    <div class="barlab">${r.p.map((_, i) => `<span>class ${i + 1}${i === S.y ? ' (true)' : ''}: ${f2(y.p[i])}</span>`).join('')}</div>
+    <div class="small mute">${changed() ? 'Dashed: the real softmax. Filled: yours.' : 'The weights p. They always sum to 1.'} Sum now: <b style="color:${y.broken ? 'var(--bad)' : 'var(--ok)'}">${f2(y.sum)}</b></div>`
+}
+
+function panel(host) {
+  const n = NODES.find(m => m.id === sel)
+  const opts = WHATIF[sel] || []
+  const cur = pick[sel]
+  host.innerHTML = `<h3>Change one part</h3>
+    <div class="small mute">Click a formula in the graph. Pick another form for one of its parts, and watch every formula below it.</div>
+    <div class="f" style="margin:10px 0 4px;color:${COLOR[n.col]}"></div>
+    ${opts.length ? `<button class="opt ${!cur ? 'on' : ''}" data-i="-1">The real formula</button>` +
+      opts.map((o, i) => `<button class="opt ${cur === o ? 'on' : ''}" data-i="${i}"><span class="ot"></span></button>`).join('')
+      : '<div class="small mute" style="margin-top:8px">This formula has no part to change in the mock. Try e, S or T.</div>'}
+    ${cur ? `<div class="note ${cur.ok ? 'good' : ''}">${cur.why}</div>` : ''}
+    <div class="bars-host"></div>
+    ${changed() ? '<button class="opt" data-reset="1" style="text-align:center">Back to the real formulas</button>' : ''}`
+  tex(host.querySelector('.f'), n.tex())
+  host.querySelectorAll('.opt[data-i]').forEach(b => {
+    const i = +b.dataset.i
+    if (i >= 0) tex(b.querySelector('.ot'), (sel === 'e' ? 'e_i = ' : sel === 'S' ? 'S = ' : '') + opts[i].tex)
+    b.onclick = () => { pick[sel] = i < 0 ? null : opts[i]; draw() }
+  })
+  const rs = host.querySelector('[data-reset]'); if (rs) rs.onclick = () => { pick = { e: null, S: null, T: null }; draw() }
+  bars(host.querySelector('.bars-host'))
+}
+
+// ------------------------------------------------------------------ version C: steps (phone first)
+function steps(host) {
+  if (!host.querySelector('.ins')) {  // the sliders are made once, so a drag is not cut off
+    host.innerHTML = `<div class="steps"><div class="ins">
+      ${S.z.map((z, i) => `<label><span style="color:var(--z)">score z<sub>${i + 1}</sub></span><input type="range" min="-4" max="4" step="0.1" value="${z}" data-z="${i}"><b data-zv="${i}"></b></label>`).join('')}
+      <label><span style="color:var(--t)">temperature T</span><input type="range" min="0.1" max="4" step="0.05" value="${S.T}" data-t="1"><b data-tv="1"></b></label>
+    </div><div class="rest"></div></div>`
+    host.querySelectorAll('input[data-z]').forEach(el => el.oninput = () => { S.z[+el.dataset.z] = +el.value; draw() })
+    host.querySelectorAll('input[data-t]').forEach(el => el.oninput = () => { S.T = +el.value; draw() })
+  }
+  host.querySelectorAll('[data-zv]').forEach(b => b.textContent = f2(S.z[+b.dataset.zv]))
+  host.querySelector('[data-tv]').textContent = f2(S.T)
+  const rest = host.querySelector('.rest')
+  const r = real(), y = yours()
+  const order = ['e', 'S', 'p', 'H', 'L']
+  rest.innerHTML = `
+    ${order.map((id, k) => {
+      const n = NODES.find(m => m.id === id), opts = WHATIF[id] || []
+      const rv = n.val(r), yv = n.val(y)
+      return `<div class="row"><div class="num">${k + 1}</div><div class="card ${changed() && y.broken && id === 'p' ? 'broken' : ''}">
+        <div class="uses">${n.lab} · uses ${n.uses.map(u => `<span style="color:${COLOR[NODES.find(m => m.id === u).col]}">${u}</span>`).join('')}</div>
+        <div class="f" data-n="${id}" style="color:${COLOR[n.col]}"></div>
+        <div class="val">${changed() && rv !== yv ? `<div class="two" style="justify-content:flex-start"><span class="real">real ${rv}</span><span class="${y.broken && 'pS'.includes(id) ? 'bad' : 'yours'}">yours ${yv}</span></div>` : '= ' + yv}</div>
+        ${opts.length ? `<div class="chips"><span class="small mute">What if:</span>${opts.map((o, i) => `<button class="chip ${pick[id] === o ? 'on' : ''}" data-n="${id}" data-i="${i}"></button>`).join('')}</div>` : ''}
+        ${pick[id] ? `<div class="note ${pick[id].ok ? 'good' : ''}">${pick[id].why}</div>` : ''}
+      </div></div>`
+    }).join('')}
+    <div class="bars-host"></div>
+    ${changed() ? '<button class="opt" data-reset="1" style="text-align:center">Back to the real formulas</button>' : ''}`
+  rest.querySelectorAll('.f[data-n]').forEach(el => tex(el, NODES.find(m => m.id === el.dataset.n).tex()))
+  rest.querySelectorAll('.chip').forEach(b => {
+    const o = WHATIF[b.dataset.n][+b.dataset.i]
+    tex(b, o.tex)
+    b.onclick = () => { pick[b.dataset.n] = pick[b.dataset.n] === o ? null : o; draw() }
+  })
+  const rs = rest.querySelector('[data-reset]'); if (rs) rs.onclick = () => { pick = { e: null, S: null, T: null }; draw() }
+  bars(rest.querySelector('.bars-host'))
+}
+
+// ------------------------------------------------------------------ page
+const VERSIONS = [
+  { id: 'A', name: 'A · Flow (like the reel)', why: '<b>A · Flow.</b> The formulas as a graph from the inputs (top) to the results (bottom). Each arrow has the color of the value it carries. Hover a formula: only its sources and what it feeds stay bright. Drag a dotted value (in a formula or in a pill) and every formula below it updates. The pills under the graph are the inputs (drag them) and the outputs.' },
+  { id: 'B', name: 'B · Flow + "what if"', why: '<b>B · Flow with "what if".</b> The same graph. Click a formula, then pick another form for one of its parts (exp → 2<sup>x</sup>, Σ → max, /T → ·T). Every formula below shows the real value and yours, the bars compare the real softmax and yours, and a short note says what breaks and why.' },
+  { id: 'C', name: 'C · Steps (phone first)', why: '<b>C · Steps.</b> The same graph read as numbered steps, one card per formula, with "uses e, S" in place of arrows. Sliders for the inputs on top. "What if" chips on each step. Fits a phone and reads like a derivation.' },
+]
+let ver = 'B'
+const tabs = document.getElementById('tabs'), main = document.getElementById('main')
+tabs.innerHTML = VERSIONS.map(v => `<button class="tab" data-v="${v.id}">${v.name}</button>`).join('')
+tabs.querySelectorAll('.tab').forEach(b => b.onclick = () => { ver = b.dataset.v; pick = { e: null, S: null, T: null }; sel = 'e'; build() })
+
+let redraw = () => {}
+function build() {
+  tabs.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.v === ver))
+  const v = VERSIONS.find(x => x.id === ver)
+  main.innerHTML = `<div class="why small">${v.why}</div>`
+  if (ver === 'A') {
+    const w = Math.min(640, main.clientWidth)
+    const host = document.createElement('div'); main.appendChild(host)
+    const render = graph(host, w, false)
+    const ph = document.createElement('div'); main.appendChild(ph)
+    redraw = () => { render(); pills(ph) }
+  } else if (ver === 'B') {
+    const grid = document.createElement('div'); grid.className = 'wrap2'; main.appendChild(grid)
+    const left = document.createElement('div'), right = document.createElement('div'); right.className = 'panel'
+    grid.appendChild(left); grid.appendChild(right)
+    const w = Math.min(600, left.clientWidth || 600)
+    const render = graph(left, w, true)
+    const ph = document.createElement('div'); left.appendChild(ph)
+    redraw = () => { render(); pills(ph); panel(right) }
+  } else {
+    const host = document.createElement('div'); main.appendChild(host)
+    redraw = () => steps(host)
+  }
+  const box = document.createElement('div'); box.className = 'lessonbox small'
+  box.innerHTML = '<b>In a normal lesson</b> (your second point): no formula widget. The formula is shown as text with its hover note, plus one line: <span style="color:var(--acc)">“Explore softmax on its formula page →”</span>. The graph and the widget live only on the formula page.'
+  main.appendChild(box)
+  draw()
+}
+function draw() { redraw() }
+window.addEventListener('resize', () => build())
+build()
+</script>
+</body>
+</html>

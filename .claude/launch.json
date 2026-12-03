@@ -4,8 +4,77 @@
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "web", "run", "dev", "--", "--port", "5173", "--strictPort"],
+      "runtimeArgs": [
+        "--prefix",
+        "web",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
       "port": 5173
+    },
+    {
+      "name": "api",
+      "runtimeExecutable": "backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "dsc.cli",
+        "serve",
+        "--port",
+        "8000"
+      ],
+      "port": 8000,
+      "env": {
+        "DSC_WORKSPACE": "C:\\Users\\KozyrevRoman\\DeepStudy-check2"
+      }
+    },
+    {
+      "name": "mock",
+      "runtimeExecutable": "backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "dsc.cli",
+        "serve",
+        "--port",
+        "8001"
+      ],
+      "port": 8001,
+      "env": {
+        "DSC_WORKSPACE": "C:\\Users\\KozyrevRoman\\DeepStudy-mock"
+      }
+    },
+    {
+      "name": "check",
+      "runtimeExecutable": "backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "dsc.cli",
+        "serve",
+        "--port",
+        "8002"
+      ],
+      "port": 8002,
+      "env": {
+        "DSC_WORKSPACE": "C:\\Users\\KozyrevRoman\\DeepStudy-check"
+      }
+    },
+    {
+      "name": "check2",
+      "runtimeExecutable": "backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "dsc.cli",
+        "serve",
+        "--port",
+        "8003"
+      ],
+      "port": 8003,
+      "env": {
+        "DSC_WORKSPACE": "C:\\Users\\KozyrevRoman\\DeepStudy-check2"
+      }
     }
   ]
 }

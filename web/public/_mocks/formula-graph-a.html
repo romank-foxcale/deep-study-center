@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formula flow: three sizes</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<style>
+  :root { --bg: #0b0f17; --card: #131a26; --card2: #182131; --line: #263247; --fg: #e6eaf2; --mute: #8b95aa; --acc: #8fb3ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header, main { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
+  header { padding-top: 18px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .mute { color: var(--mute); } .small { font-size: 13px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+  .tab { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; }
+  .tab.on { border-color: var(--acc); background: #1b2740; }
+  .why { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 10px 0 14px; }
+  .opts { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 0 0 6px; font-size: 13px; color: var(--mute); }
+  .opts label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .scroll { overflow-x: auto; padding-bottom: 8px; }
+  .graph { position: relative; margin: 0 auto; }
+  .graph svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+  .node { position: absolute; transform: translateX(-50%); background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 8px 12px 6px; text-align: center; transition: opacity .15s, border-color .15s; white-space: nowrap; }
+  .node.input { background: #121a29; border-style: dashed; }
+  .node .lab { font: 12px ui-monospace, Consolas, monospace; color: var(--mute); }
+  .node .val { font-size: 12.5px; margin-top: 2px; font-variant-numeric: tabular-nums; color: var(--fg); }
+  .node.dim { opacity: .25; } .node.hot { border-color: var(--acc); }
+  .edge { fill: none; stroke-width: 1.7; transition: opacity .15s; } .edge.dim { opacity: .08; }
+  .scrub { border-bottom: 2px dotted currentColor; cursor: ew-resize; padding: 0 1px; user-select: none; touch-action: none; }
+  .scrub:hover { background: #ffffff14; border-radius: 4px; }
+  .lv { background: #8fb3ff26; border-radius: 4px; padding: 0 2px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+  .pill { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--card); font-size: 13px; white-space: nowrap; }
+  .pill b { font-variant-numeric: tabular-nums; } .pill.out { border-style: dashed; }
+  .node { cursor: pointer; } .node.open { border-color: var(--acc); box-shadow: 0 0 0 2px #8fb3ff44; }
+  .explain { position: absolute; z-index: 10; width: 340px; max-width: calc(100vw - 24px); background: #151d2b; border: 1px solid var(--acc);
+             border-radius: 12px; padding: 12px 14px; box-shadow: 0 10px 30px #0008; font-size: 14px; }
+  .explain .x { position: absolute; right: 8px; top: 6px; background: none; border: 0; color: var(--mute); font-size: 18px; cursor: pointer; }
+  .explain .ef { margin: 2px 0 8px; font-size: 16px; }
+  .explain .eyebrow { font: 11px ui-monospace, Consolas, monospace; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; margin-top: 8px; }
+  .explain .chipz { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .explain .chipz button { background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font: 12px system-ui; cursor: pointer; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 18px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+  .stat b { font-size: 16px; display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Version A · the formula flow, at three sizes</h1>
+  <div class="mute small">The same widget for a tiny formula, softmax, and a big one. Drag any dotted value. Point at a formula to see only what it comes from and what it feeds. Click a box to read what it is.</div>
+  <div class="tabs" id="tabs"></div>
+</header>
+<main>
+  <div class="why small" id="why"></div>
+  <div class="opts">
+    <label><input type="checkbox" id="always"> Show the numbers inside every formula (not only while you drag)</label>
+  </div>
+  <div class="scroll"><div id="host"></div></div>
+  <div id="pills"></div>
+  <div class="stats" id="stats"></div>
+  <div class="explain" id="explain" hidden></div>
+</main>
+
+<script>
+// ------------------------------------------------------------------ the examples
+// A graph: inputs (draggable values, grouped into input nodes) and formula nodes. A formula's TeX names other values as
+// {id}; it is drawn with their symbols, or with their numbers while they change. fn computes the node from the values.
+const PALETTE = ['#6fa8ff', '#c792ea', '#e8a35a', '#5fd0b0', '#f07fa8', '#d6c36a', '#ff8a65', '#9ad06a', '#7fd3ff', '#e6a1ff', '#ffb86b']
+
+const EXAMPLES = {
+  simple: {
+    name: 'Super simple: speed', why: '<b>Speed.</b> Two inputs, two formulas. Drag the distance or the time: the speed and the time for 100 km follow. This is the smallest graph a formula page could have.',
+    inputs: [
+      { id: 'd', sym: 'd', lab: 'distance, km', v: 120, min: 1, max: 500, step: 1 },
+      { id: 't', sym: 't', lab: 'time, h', v: 1.5, min: 0.1, max: 10, step: 0.1 },
+    ],
+    nodes: [
+      { id: 'trip', say: "The two things you measured: how far you went ($d$, in km) and how long it took ($t$, in hours). Drag either value.", input: ['d', 't'], lab: 'the trip', tex: '{d} \\text{ km in } {t} \\text{ h}' },
+      { id: 'v', say: "Speed is the distance you cover in one hour. Divide the distance by the time: 120 km in 1.5 h is 80 km each hour. Twice the time for the same distance gives half the speed.", sym: 'v', lab: 'speed, km/h', uses: ['trip'], tex: '{v} = \\dfrac{{d}}{{t}}', fn: s => s.d / s.t },
+      { id: 'h', say: "The time for 100 km at this speed: 100 divided by the speed. A faster speed gives a shorter time, but not in a straight line: double the speed gives half the time.", sym: 't_{100}', lab: 'hours for 100 km', uses: ['v'], tex: '{h} = \\dfrac{100}{{v}}', fn: s => 100 / s.v },
+    ],
+  },
+  softmax: {
+    name: 'Medium: softmax', why: '<b>Softmax and what it feeds.</b> Three scores and a temperature give the weights, and from the weights the spread and the loss. This is the example from the first mocks, drawn by the general engine.',
+    inputs: [
+      { id: 'z1', sym: 'z_1', lab: 'score 1', v: 2, min: -4, max: 4, step: 0.1 },
+      { id: 'z2', sym: 'z_2', lab: 'score 2', v: 1, min: -4, max: 4, step: 0.1 },
+      { id: 'z3', sym: 'z_3', lab: 'score 3', v: -1, min: -4, max: 4, step: 0.1 },
+      { id: 'T', sym: 'T', lab: 'temperature', v: 1, min: 0.1, max: 4, step: 0.05 },
+    ],
+    nodes: [
+      { id: 'z', say: "The raw scores, one for each class. They can be any number, also negative. Only the differences between them matter: add 5 to every score and the weights do not change.", input: ['z1', 'z2', 'z3'], lab: 'the scores', tex: 'z = ({z1},\\, {z2},\\, {z3})' },
+      { id: 'temp', say: "The temperature $T$ sets how sharp the weights are. A small $T$ gives almost all the weight to the largest score. A large $T$ makes the weights nearly equal.", input: ['T'], lab: 'temperature', tex: '{T}' },
+      { id: 'e', say: "$\\exp$ makes every score positive and keeps their order: a larger score always gives a larger $e_i$. It also stretches the differences: a score 1 higher gives a value $e \\approx 2.72$ times larger. Dividing by $T$ first sets how strong that stretch is.", sym: 'e', lab: 'make every score positive', uses: ['z', 'temp'], tex: '{e}_i = \\exp(z_i / {T})',
+        fn: s => [s.z1, s.z2, s.z3].map(z => Math.exp(z / s.T)) },
+      { id: 'S', say: "The sum of all the $e_j$. The next step divides by it, so that the weights add up to 1.", sym: 'S', lab: 'the total', uses: ['e'], tex: '{S} = \\textstyle\\sum_j {e}_j', fn: s => s.e.reduce((a, b) => a + b, 0) },
+      { id: 'p', say: "Softmax: each $e_i$ divided by the total. Every weight is between 0 and 1, and together they sum to 1, so you can read them as probabilities.", sym: 'p', lab: 'softmax: the weights', uses: ['e', 'S'], tex: '{p}_i = \\dfrac{{e}_i}{{S}}', fn: s => s.e.map(x => x / s.S) },
+      { id: 'H', say: "Entropy: how spread the weights are. It is 0 when one class has all the weight. It is largest ($\\log 3 \\approx 1.10$ for 3 classes) when all weights are equal. Raise $T$ and watch it grow.", sym: 'H', lab: 'how spread the weights are', uses: ['p'], tex: '{H} = -\\textstyle\\sum_i {p}_i \\log {p}_i',
+        fn: s => -s.p.reduce((a, x) => a + (x > 0 ? x * Math.log(x) : 0), 0) },
+      { id: 'L', say: "Cross-entropy loss when class 1 is the true answer: minus the log of its weight. A weight near 1 gives a loss near 0. A weight near 0 gives a large loss. Training makes this number smaller.", sym: 'L', lab: 'loss if class 1 is true', uses: ['p'], tex: '{L} = -\\log {p}_1', fn: s => -Math.log(s.p[0]) },
+    ],
+  },
+  adam: {
+    name: 'Big: one Adam step', why: '<b>One step of the Adam optimizer</b>, next to plain gradient descent. Nine inputs in four groups, eight formulas, two results. The step count t matters most early: at t = 1, with m = v = 0, the step is exactly α in the direction of the gradient, whatever its size. Drag t and the gradient g to see it.',
+    inputs: [
+      { id: 'g', sym: 'g', lab: 'gradient', v: 0.5, min: -3, max: 3, step: 0.05 },
+      { id: 'th', sym: '\\theta', lab: 'weight', v: 1, min: -3, max: 3, step: 0.05 },
+      { id: 'm', sym: 'm', lab: 'momentum so far', v: 0.1, min: -2, max: 2, step: 0.01 },
+      { id: 'v', sym: 'v', lab: 'squared so far', v: 0.01, min: 0, max: 4, step: 0.005 },
+      { id: 'tt', sym: 't', lab: 'step', v: 3, min: 1, max: 200, step: 1 },
+      { id: 'b1', sym: '\\beta_1', lab: 'momentum decay', v: 0.9, min: 0, max: 0.999, step: 0.01 },
+      { id: 'b2', sym: '\\beta_2', lab: 'squares decay', v: 0.999, min: 0.5, max: 0.9999, step: 0.001 },
+      { id: 'a', sym: '\\alpha', lab: 'learning rate', v: 0.001, min: 0.0001, max: 0.1, step: 0.0005 },
+      { id: 'eps', sym: '\\epsilon', lab: 'tiny number', v: 1e-8, fixed: true },
+    ],
+    nodes: [
+      { id: 'grad', say: "The input of this step. $g$ is the gradient: how the loss changes when the weight grows. $\\theta$ is the weight before the step.", input: ['g', 'th'], lab: 'this step', tex: '{g},\\; {th}' },
+      { id: 'mem', say: "What Adam keeps from earlier steps: $m$, a running average of the gradients, and $v$, a running average of their squares. $t$ counts the steps, starting at 1.", input: ['m', 'v', 'tt'], lab: 'what Adam remembers', tex: '{m},\\; {v},\\; {tt}' },
+      { id: 'set', say: "The settings. $\\beta_1$ and $\\beta_2$ set how long the memory is ($0.9$ is about the last 10 steps, $0.999$ about the last 1000). $\\alpha$ is the learning rate: about the largest step. $\\epsilon$ is a tiny number that stops a division by zero.", input: ['b1', 'b2', 'a', 'eps'], lab: 'settings', tex: '{b1},\\; {b2},\\; {a},\\; {eps}' },
+      { id: 'mt', say: "The new momentum: mostly the old average $m$, plus a small part of the new gradient. With $\\beta_1 = 0.9$ the new gradient counts for 10%. This smooths out noisy gradients.", sym: 'm_t', lab: 'new momentum', uses: ['grad', 'mem', 'set'], tex: '{mt} = {b1} {m} + (1 - {b1})\\, {g}',
+        fn: s => s.b1 * s.m + (1 - s.b1) * s.g },
+      { id: 'vt', say: "The new average of the squared gradients. It measures how large the gradients usually are, whatever their sign. It changes slowly, because $\\beta_2$ is close to 1.", sym: 'v_t', lab: 'new average of squares', uses: ['grad', 'mem', 'set'], tex: '{vt} = {b2} {v} + (1 - {b2})\\, {g}^2',
+        fn: s => s.b2 * s.v + (1 - s.b2) * s.g * s.g },
+      { id: 'sgd', say: "Plain gradient descent, for comparison: a step against the gradient, as large as the gradient. A large gradient gives a large step.", sym: '\\theta_{\\text{SGD}}', lab: 'plain gradient descent', uses: ['grad', 'set'], tex: '{sgd} = {th} - {a}\\, {g}',
+        fn: s => s.th - s.a * s.g },
+      { id: 'mh', say: "Bias correction. $m$ starts at 0, so in the first steps it is too small. Dividing by $1 - \\beta_1^t$ fixes this: at $t = 1$ it multiplies by 10, and after many steps by almost 1.", sym: '\\hat m', lab: 'momentum, bias fixed', uses: ['mt', 'mem', 'set'], tex: '{mh} = \\dfrac{{mt}}{1 - {b1}^{{tt}}}',
+        fn: s => s.mt / (1 - Math.pow(s.b1, s.tt)) },
+      { id: 'vh', say: "The same bias correction for $v$. Because $\\beta_2$ is so close to 1, this correction matters for much longer: at $t = 3$ it still multiplies by about 333.", sym: '\\hat v', lab: 'squares, bias fixed', uses: ['vt', 'mem', 'set'], tex: '{vh} = \\dfrac{{vt}}{1 - {b2}^{{tt}}}',
+        fn: s => s.vt / (1 - Math.pow(s.b2, s.tt)) },
+      { id: 'r', say: "The momentum divided by the usual size of the gradient. This is the main idea of Adam: the step depends on how steady the gradient is, not on how large it is. $\\epsilon$ only stops a division by zero.", sym: 'r', lab: 'signal to noise', uses: ['mh', 'vh', 'set'], tex: '{r} = \\dfrac{{mh}}{\\sqrt{{vh}} + {eps}}',
+        fn: s => s.mh / (Math.sqrt(s.vh) + s.eps) },
+      { id: 'step', say: "The step: the learning rate times $r$. Because $r$ is usually between $-1$ and $1$, the step is at most about $\\alpha$, whatever the scale of the loss.", sym: '\\Delta\\theta', lab: 'the step', uses: ['r', 'set'], tex: '{step} = {a}\\, {r}', fn: s => s.a * s.r },
+      { id: 'new', say: "The new weight: the old weight minus the step. Compare it with plain gradient descent: with a small gradient, Adam still takes a step of about $\\alpha$, and plain descent takes a tiny one.", sym: "\\theta'", lab: 'new weight (Adam)', uses: ['step', 'grad'], tex: '{new} = {th} - {step}', fn: s => s.th - s.step },
+    ],
+  },
+}
+
+// ------------------------------------------------------------------ the engine
+let ex = 'adam', live = null, always = false, values = {}
+const fmt = x => {
+  if (Array.isArray(x)) return '(' + x.map(fmt).join(',\\,') + ')'
+  if (!Number.isFinite(x)) return '\\infty'
+  if (x !== 0 && Math.abs(x) < 1e-3) { const e = Math.floor(Math.log10(Math.abs(x))); const m = x / 10 ** e; return `${m.toFixed(1)}\\!\\cdot\\!10^{${e}}` }
+  if (Math.abs(x) >= 1000 || (Number.isInteger(x) && x !== 0)) return x.toFixed(0)
+  if (Math.abs(x) >= 10) return x.toFixed(1)
+  return String(+x.toPrecision(4))  // 4 significant digits: 0.999 stays 0.999, and a small step (0.9997) shows
+}
+const plain = x => fmt(x).replace(/\\!\\cdot\\!10\^\{(-?\d+)\}/, ' × 10^$1').replace(/\\,/g, ' ').replace('\\infty', '∞')
+
+function compute(G) {
+  const s = {}
+  for (const i of G.inputs) s[i.id] = i.v
+  for (const n of G.nodes) if (n.fn) s[n.id] = n.fn(s)
+  return s
+}
+function downstream(G, ids) {  // ids and every formula that needs one of them (through input nodes too)
+  const holder = {}; for (const n of G.nodes) for (const i of n.input || []) holder[i] = n.id
+  const out = new Set(ids); for (const i of ids) if (holder[i]) out.add(holder[i])
+  let grew = true
+  while (grew) { grew = false; for (const n of G.nodes) if (!out.has(n.id) && (n.uses || []).some(u => out.has(u))) { out.add(n.id); grew = true } }
+  return out
+}
+/** The values that change when this input changes: by the names each formula really uses (its TeX), not by node. */
+function needs(G, id) {
+  const out = new Set([id])
+  const refs = n => [...n.tex.matchAll(/\{(\w+)\}/g)].map(m => m[1]).filter(r => r !== n.id)
+  let grew = true
+  while (grew) { grew = false; for (const n of G.nodes) if (n.fn && !out.has(n.id) && refs(n).some(r => out.has(r))) { out.add(n.id); grew = true } }
+  return out
+}
+function texOf(G, n, s) {
+  const symOf = {}; for (const i of G.inputs) symOf[i.id] = i.sym; for (const m of G.nodes) if (m.sym) symOf[m.id] = m.sym
+  const fixed = new Set(G.inputs.filter(i => i.fixed).map(i => i.id))
+  const isInput = new Set(G.inputs.map(i => i.id))
+  const showNum = always ? new Set(Object.keys(symOf)) : live ? needs(G, live) : new Set()
+  return n.tex.replace(/\{(\w+)\}/g, (_, id) => {
+    if (!(id in symOf)) return `{${id}}`
+    const body = showNum.has(id) ? `\\htmlClass{lv}{${fmt(s[id])}}` : symOf[id]
+    return isInput.has(id) && !fixed.has(id) ? `\\htmlClass{s-${id}}{${body}}` : `{${body}}`
+  })
+}
+
+// layout: rows by the longest path from the inputs; in a row, nodes ordered by their parents' places
+function layout(G, width) {
+  const depth = {}
+  const d = n => depth[n.id] ??= n.input ? 0 : 1 + Math.max(...n.uses.map(u => d(G.nodes.find(m => m.id === u))))
+  G.nodes.forEach(d)
+  const rows = []; for (const n of G.nodes) (rows[depth[n.id]] ??= []).push(n)
+  const x = {}
+  rows.forEach((row, r) => {
+    if (r > 0) row.sort((a, b) => avg(a) - avg(b))
+    row.forEach((n, i) => x[n.id] = (i + 0.5) / row.length)
+  })
+  function avg(n) { return n.uses.reduce((a, u) => a + x[u], 0) / n.uses.length }
+  return { depth, x, rows: rows.length }
+}
+
+function tex(el, t) { katex.render(t, el, { throwOnError: false, trust: true, strict: 'ignore' }) }
+
+function build() {
+  const G = EXAMPLES[ex]
+  document.getElementById('why').innerHTML = G.why
+  const host = document.getElementById('host'); host.innerHTML = ''
+  const width = Math.max(Math.min(1060, host.parentElement.clientWidth), G.nodes.filter(n => n.input).length > 3 ? 900 : 340)
+  const L = layout(G, width), ROW = ex === 'adam' ? 132 : 122
+  const g = document.createElement('div'); g.className = 'graph'; g.style.width = width + 'px'; g.style.height = (L.rows * ROW) + 'px'
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); g.appendChild(svg); host.appendChild(g)
+  const els = {}, color = {}
+  G.nodes.forEach((n, i) => color[n.id] = PALETTE[i % PALETTE.length])
+  for (const n of G.nodes) {
+    const el = document.createElement('div'); el.className = 'node' + (n.input ? ' input' : '')
+    el.style.top = (L.depth[n.id] * ROW) + 'px'
+    el.innerHTML = `<div class="f" style="color:${color[n.id]}"></div><div class="lab">${n.lab}</div><div class="val"></div>`
+    el.onmouseenter = () => focus(n.id); el.onmouseleave = () => focus(null)
+    el.onclick = e => { if (dragged) return; e.stopPropagation(); explain(G, n.id, els, color) }
+    g.appendChild(el); els[n.id] = el
+  }
+  const ups = id => { const out = new Set([id]); let grew = true; while (grew) { grew = false; for (const n of G.nodes) if (out.has(n.id)) for (const u of n.uses || []) if (!out.has(u)) { out.add(u); grew = true } } return out }
+  function focus(id) {
+    const keep = id ? new Set([...ups(id), ...downstream(G, [id])]) : null
+    for (const n of G.nodes) { els[n.id].classList.toggle('dim', !!keep && !keep.has(n.id)); els[n.id].classList.toggle('hot', n.id === id) }
+    svg.querySelectorAll('.edge').forEach(p => p.classList.toggle('dim', !!keep && !(keep.has(p.dataset.a) && keep.has(p.dataset.b))))
+  }
+  function render() {
+    for (const i of G.inputs) i.v = values[ex][i.id]
+    const s = compute(G)
+    for (const n of G.nodes) {
+      const el = els[n.id]
+      tex(el.querySelector('.f'), texOf(G, n, s))
+      el.querySelector('.val').textContent = n.fn ? '= ' + plain(s[n.id]) : ''
+      const half = el.offsetWidth / 2
+      el.style.left = Math.min(width - half, Math.max(half, L.x[n.id] * width)) + 'px'
+    }
+    // arrows: from the bottom of the source to the top of the target, entry points spread over the target's top
+    svg.innerHTML = ''
+    const box = g.getBoundingClientRect()
+    for (const n of G.nodes) (n.uses || []).forEach((u, k) => {
+      const a = els[u].getBoundingClientRect(), b = els[n.id].getBoundingClientRect()
+      const spread = Math.min(b.width - 24, 26 * (n.uses.length - 1))
+      const x1 = a.left + a.width / 2 - box.left, y1 = a.bottom - box.top
+      const x2 = b.left + b.width / 2 - box.left + (n.uses.length > 1 ? -spread / 2 + spread * k / (n.uses.length - 1) : 0), y2 = b.top - box.top
+      const my = y2 - 14 - k * 7  // the corner: above the target, one height per incoming arrow, so they do not merge
+      const r = Math.min(8, Math.abs(x2 - x1) / 2), sx = Math.sign(x2 - x1)
+      const d = Math.abs(x2 - x1) < 1 ? `M${x1},${y1} V${y2 - 6}` :
+        `M${x1},${y1} V${my - r} Q${x1},${my} ${x1 + sx * r},${my} H${x2 - sx * r} Q${x2},${my} ${x2},${my + r} V${y2 - 6}`
+      const col = color[u]
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      p.setAttribute('d', d); p.setAttribute('stroke', col); p.setAttribute('class', 'edge'); p.dataset.a = u; p.dataset.b = n.id; svg.appendChild(p)
+      const h = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      h.setAttribute('d', `M${x2 - 4.5},${y2 - 8} L${x2},${y2 - 1} L${x2 + 4.5},${y2 - 8} Z`); h.setAttribute('fill', col); h.setAttribute('class', 'edge'); h.dataset.a = u; h.dataset.b = n.id; svg.appendChild(h)
+    })
+    for (const i of G.inputs) g.querySelectorAll('.s-' + i.id).forEach(el => wire(el, i))
+    pills(G, s, color)
+    stats(G)
+    if (opened && els[opened]) explain(G, opened, els, color, true)  // the open card follows the values
+  }
+  function wire(el, inp) {
+    el.classList.add('scrub')
+    el.onpointerdown = ev => {
+      ev.preventDefault()
+      const x0 = ev.clientX, v0 = values[ex][inp.id]
+      live = inp.id; dragged = false; document.body.style.cursor = 'ew-resize'; render()
+      const move = e => {
+        const v = Math.min(inp.max, Math.max(inp.min, v0 + Math.round((e.clientX - x0) / 6) * inp.step))
+        values[ex][inp.id] = +v.toFixed(6); dragged = true; render()
+      }
+      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); live = null; document.body.style.cursor = ''; render(); setTimeout(() => { dragged = false }, 0) }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+    }
+  }
+  redraw = render
+  render()
+}
+
+/** Text with $TeX$ parts, as HTML. */
+function rich(text) {
+  return text.split(/(\$[^$]+\$)/).map(part => part.startsWith('$') && part.endsWith('$') && part.length > 2
+    ? katex.renderToString(part.slice(1, -1), { throwOnError: false }) : part.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('')
+}
+
+/** The card for one box: what it is, what it uses and feeds, its value now. */
+function explain(G, id, els, color, refresh) {
+  const box = document.getElementById('explain')
+  if (!refresh && opened === id) { close(); return }
+  opened = id
+  for (const k in els) els[k].classList.toggle('open', k === id)
+  const n = G.nodes.find(m => m.id === id), s = compute(G)
+  const name = m => m.sym || (m.input || []).map(i => G.inputs.find(x => x.id === i).sym).join(',\\,')
+  const uses = (n.uses || []).map(u => G.nodes.find(m => m.id === u))
+  const feeds = G.nodes.filter(m => (m.uses || []).includes(id))
+  const chips = list => list.map(m => `<button data-go="${m.id}" style="color:${color[m.id]}">${katex.renderToString(name(m), { throwOnError: false })} · ${m.lab}</button>`).join('')
+  const inputs = (n.input || []).map(i => G.inputs.find(x => x.id === i))
+  box.innerHTML = `<button class="x" aria-label="Close">×</button>
+    <div class="eyebrow">${n.input ? 'Inputs' : 'Formula'} · ${n.lab}</div>
+    <div class="ef" style="color:${color[id]}"></div>
+    <div>${rich(n.say || '')}</div>
+    ${n.fn ? `<div class="eyebrow">Now</div><div>${katex.renderToString(n.sym + ' = ' + fmt(s[id]), { throwOnError: false })}</div>` : ''}
+    ${inputs.length ? `<div class="eyebrow">Values now</div><div>${inputs.map(i => katex.renderToString(i.sym + ' = ' + fmt(s[i.id]), { throwOnError: false }) + ` <span class="mute small">${i.lab}${i.fixed ? ', fixed' : ''}</span>`).join('<br>')}</div>` : ''}
+    ${uses.length ? `<div class="eyebrow">Built from</div><div class="chipz">${chips(uses)}</div>` : ''}
+    ${feeds.length ? `<div class="eyebrow">Used by</div><div class="chipz">${chips(feeds)}</div>` : ''}`
+  tex(box.querySelector('.ef'), n.tex.replace(/\{(\w+)\}/g, (_, k) => { const m = G.nodes.find(x => x.id === k) || G.inputs.find(x => x.id === k); return m ? `{${m.sym}}` : `{${k}}` }))
+  box.querySelector('.x').onclick = close
+  box.querySelectorAll('[data-go]').forEach(b => b.onclick = e => { e.stopPropagation(); explain(G, b.dataset.go, els, color) })
+  box.hidden = false
+  const r = els[id].getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight
+  let x = r.right + 12, y = r.top
+  if (x + w > innerWidth - 12) x = r.left - w - 12           // no room on the right: on the left
+  if (x < 12) { x = Math.min(innerWidth - w - 12, Math.max(12, r.left)); y = r.bottom + 10 }  // no room at all: below
+  box.style.left = (x + scrollX) + 'px'; box.style.top = (Math.max(12, y) + scrollY) + 'px'  // page coordinates: it scrolls with the page
+}
+function close() {
+  opened = null
+  document.getElementById('explain').hidden = true
+  document.querySelectorAll('.node.open').forEach(n => n.classList.remove('open'))
+}
+let opened = null, dragged = false
+document.addEventListener('click', e => { if (!e.target.closest('.explain') && !e.target.closest('.node')) close() })
+document.addEventListener('keydown', e => { if (e.key === 'Escape') close() })
+
+function pills(G, s, color) {
+  const host = document.getElementById('pills')
+  const holder = {}; for (const n of G.nodes) for (const i of n.input || []) holder[i] = n.id
+  const sinks = G.nodes.filter(n => n.fn && !G.nodes.some(m => (m.uses || []).includes(n.id)))
+  host.innerHTML = `<div class="pills">${G.inputs.map(i => `<span class="pill" style="color:${color[holder[i.id]]}"><span class="k"></span> ${i.lab} <b class="${i.fixed ? '' : 'pv'}" data-id="${i.id}">${plain(s[i.id])}</b></span>`).join('')}</div>
+    <div class="pills">${sinks.map(n => `<span class="pill out" style="color:${color[n.id]}"><span class="k"></span> ${n.lab} <b>${plain(s[n.id])}</b></span>`).join('')}</div>`
+  const ks = host.querySelectorAll('.k')
+  G.inputs.forEach((i, k) => tex(ks[k], i.sym)); sinks.forEach((n, k) => tex(ks[G.inputs.length + k], n.sym))
+  host.querySelectorAll('.pv').forEach(el => {
+    const inp = G.inputs.find(i => i.id === el.dataset.id)
+    el.classList.add('scrub')
+    el.onpointerdown = ev => {
+      ev.preventDefault()
+      const x0 = ev.clientX, v0 = values[ex][inp.id]; live = inp.id; redraw()
+      const move = e => { values[ex][inp.id] = +Math.min(inp.max, Math.max(inp.min, v0 + Math.round((e.clientX - x0) / 6) * inp.step)).toFixed(6); redraw() }
+      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); live = null; redraw() }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+    }
+  })
+}
+
+function stats(G) {
+  const formulas = G.nodes.filter(n => n.fn).length, edges = G.nodes.reduce((a, n) => a + (n.uses || []).length, 0)
+  const L = layout(G, 1)
+  document.getElementById('stats').innerHTML = [
+    ['inputs', G.inputs.length], ['formulas', formulas], ['arrows', edges], ['rows (steps deep)', L.rows],
+  ].map(([k, v]) => `<div class="stat"><b>${v}</b>${k}</div>`).join('')
+}
+
+let redraw = () => {}
+for (const [k, G] of Object.entries(EXAMPLES)) values[k] = Object.fromEntries(G.inputs.map(i => [i.id, i.v]))
+const tabs = document.getElementById('tabs')
+tabs.innerHTML = Object.entries(EXAMPLES).map(([k, G]) => `<button class="tab" data-k="${k}">${G.name}</button>`).join('')
+tabs.querySelectorAll('.tab').forEach(b => b.onclick = () => { ex = b.dataset.k; select() })
+document.getElementById('always').onchange = e => { always = e.target.checked; redraw() }
+function select() { close(); tabs.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.k === ex)); build() }
+window.addEventListener('resize', () => build())
+select()
+</script>
+</body>
+</html>

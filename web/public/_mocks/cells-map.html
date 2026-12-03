@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One map of ideas</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<style>
+  :root { --bg: #0b0f17; --card: #131a26; --card2: #182131; --line: #263247; --fg: #e6eaf2; --mute: #8b95aa; --acc: #8fb3ff;
+          --learned: #3fb984; --known: #7f9cc4; --unexplored: #232b3a; --unexplored-edge: #303a4d; --gap: #8b95aa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { max-width: 1200px; margin: 0 auto; padding: 18px 16px 0; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .mute { color: var(--mute); } .small { font-size: 13px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 6px; align-items: center; }
+  .tab { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; }
+  .tab.on { border-color: var(--acc); background: #1b2740; }
+  .why { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 14px; margin: 8px 0; font-size: 13px; }
+  .bar { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--mute); margin: 6px 0; }
+  .key { display: inline-flex; gap: 6px; align-items: center; }
+  .sw { width: 14px; height: 14px; border-radius: 4px; display: inline-block; border: 1px solid #0006; }
+  .sw.gap { background: transparent; border: 1.5px dashed var(--gap); }
+  .bar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .stage { max-width: 1200px; margin: 0 auto; padding: 0 16px 30px; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; }
+  @media (max-width: 900px) { .stage { grid-template-columns: 1fr; } }
+  .mapbox { background: #0d121c; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; position: relative; touch-action: none; }
+  svg { display: block; width: 100%; height: 640px; cursor: grab; }
+  svg:active { cursor: grabbing; }
+  .cell { cursor: pointer; transition: opacity .12s; }
+  .cell:hover { filter: brightness(1.25); }
+  .gapcell { cursor: pointer; }
+  .gapcell:hover .gapfill { fill: #8fb3ff18; }
+  .gapcell .plus { fill: var(--gap); font: 600 14px system-ui; pointer-events: none; opacity: 0; transition: opacity .12s; }
+  .gapcell:hover .plus { opacity: 1; }
+  .label { font: 10.5px system-ui; fill: #e6eaf2cc; pointer-events: none; text-anchor: middle; paint-order: stroke; stroke: #0b0f17; stroke-width: 3px; }
+  .link { stroke: #8b95aa; stroke-opacity: .16; stroke-width: 1; }
+  .link.hot { stroke: var(--acc); stroke-opacity: .7; }
+  .sel { stroke: #fff !important; stroke-width: 2.2px !important; }
+  .tip { position: absolute; pointer-events: none; background: #151d2b; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px;
+         font-size: 13px; max-width: 260px; box-shadow: 0 8px 24px #0008; z-index: 5; }
+  .tip b { display: block; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; align-self: start; position: sticky; top: 10px; min-height: 200px; }
+  .panel h2 { font-size: 17px; margin: 2px 0 6px; }
+  .pill { display: inline-block; font-size: 12px; border-radius: 999px; padding: 1px 9px; border: 1px solid var(--line); }
+  .eyebrow { font: 11px ui-monospace, Consolas, monospace; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; margin-top: 12px; }
+  .src { display: grid; grid-template-columns: 22px 1fr; gap: 6px; padding: 6px 0; border-bottom: 1px solid #1e2738; font-size: 13.5px; }
+  .src:last-child { border-bottom: 0; }
+  .src .ic { font-size: 15px; }
+  .src .w { color: var(--mute); font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .chips button { background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font: 12.5px system-ui; cursor: pointer; }
+  .btn { background: #1d2a44; color: var(--fg); border: 1px solid var(--acc); border-radius: 10px; padding: 7px 12px; font: inherit; cursor: pointer; margin-top: 12px; }
+  .btn.small { padding: 3px 10px; font-size: 12.5px; margin: 0; }
+  .sugg { background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 8px; font-size: 13.5px; }
+  .sugg .row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .zoomer { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; }
+  .zoomer button { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; width: 30px; height: 30px; cursor: pointer; font-size: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>One map of ideas: 3 mock versions</h1>
+  <div class="mute small">One cell per idea, from all your sources. No countries. Open space is a gap: an idea that should be there and is not yet. Point at a cell to see what it is; click it to see its sources.</div>
+  <div class="tabs" id="tabs"></div>
+  <div class="why" id="why"></div>
+  <div class="bar">
+    <span class="key"><span class="sw" style="background:var(--learned)"></span>learned</span>
+    <span class="key"><span class="sw" style="background:var(--known)"></span>known, not learned yet</span>
+    <span class="key"><span class="sw" style="background:var(--unexplored);border-color:var(--unexplored-edge)"></span>not explored</span>
+    <span class="key"><span class="sw gap"></span>gap: something is missing here</span>
+    <label><input type="checkbox" id="names"> Show names</label>
+    <span id="count"></span>
+  </div>
+</header>
+<div class="stage">
+  <div class="mapbox" id="mapbox">
+    <svg id="svg"></svg>
+    <div class="zoomer"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit" style="width:auto;padding:0 8px;font-size:12px">Fit</button></div>
+    <div class="tip" id="tip" hidden></div>
+  </div>
+  <aside class="panel" id="panel"><div class="mute small">Click a cell to see its sources. Click open space with a dashed outline to see what could go there.</div></aside>
+</div>
+
+<script>
+// ------------------------------------------------------------------ the sample: one cell per idea, sources merged
+const SRC = {
+  udl: { kind: 'book', title: 'Understanding Deep Learning' },
+  aiayn: { kind: 'paper', title: 'Attention is all you need' },
+  it: { kind: 'article', title: 'The Illustrated Transformer' },
+  ddia: { kind: 'book', title: 'Designing Data-Intensive Applications' },
+  ie: { kind: 'book', title: 'Inference Engineering' },
+  b3: { kind: 'video', title: '3Blue1Brown: Attention in transformers' },
+}
+const IC = { book: '📘', paper: '📄', article: '🌐', video: '▶️' }
+const I = (id, title, state, say, srcs) => ({ id, title, state, say, srcs })
+let IDEAS = [
+  I('vectors', 'Vectors', 'learned', 'A list of numbers that points in a direction. Every input of a model is a vector.', [['udl', 'pp. 4–6']]),
+  I('matmul', 'Matrix multiplication', 'learned', 'Each output number is a dot product of a row and a column. The shapes must match.', [['udl', 'pp. 418–420'], ['it', 'part 5']]),
+  I('dot', 'Dot product', 'learned', 'Multiply two vectors number by number and add. Large when they point the same way.', [['udl', 'p. 419'], ['b3', '4:10']]),
+  I('linear', 'Linear model', 'learned', 'Output = weights times input, plus a bias. The simplest model that learns.', [['udl', 'pp. 15–22']]),
+  I('relu', 'ReLU', 'learned', 'max(0, x): keeps positive values and zeros the rest. It lets a network bend.', [['udl', 'p. 26']]),
+  I('mlp', 'Multi-layer network', 'learned', 'Linear layers with a nonlinearity between them. It can fit almost any shape.', [['udl', 'pp. 25–40']]),
+  I('loss', 'Loss function', 'learned', 'One number for how wrong the model is. Training makes it smaller.', [['udl', 'pp. 56–60']]),
+  I('grad', 'Gradient', 'learned', 'How the loss changes when each weight grows a little.', [['udl', 'pp. 77–79']]),
+  I('gd', 'Gradient descent', 'learned', 'Step every weight against its gradient, again and again.', [['udl', 'pp. 77–84']]),
+  I('backprop', 'Backpropagation', 'learned', 'Finds every gradient in one backward pass, by the chain rule.', [['udl', 'pp. 96–112']]),
+  I('softmax', 'Softmax', 'learned', 'Turns scores into weights that are positive and sum to 1.', [['udl', 'pp. 64–66'], ['aiayn', 'p. 4'], ['it', 'part 4'], ['b3', '6:10']]),
+  I('xent', 'Cross-entropy', 'learned', 'Minus the log of the weight given to the right answer.', [['udl', 'pp. 66–70']]),
+  I('adam', 'Adam', 'known', 'Gradient descent with momentum and a step size per weight.', [['udl', 'pp. 88–91']]),
+  I('attention', 'Attention', 'known', 'Each position takes a weighted mix of the others, with weights from how well they match.', [['aiayn', 'pp. 3–4'], ['it', 'parts 3–4'], ['b3', '0:00–12:30']]),
+  I('sdpa', 'Scaled dot-product attention', 'known', 'Scores q·k divided by √d, softmax, then a weighted sum of values.', [['aiayn', 'p. 4'], ['it', 'part 5']]),
+  I('mha', 'Multi-head attention', 'known', 'Several small attentions side by side, each in its own subspace.', [['aiayn', 'pp. 4–5'], ['it', 'part 6'], ['b3', '18:40']]),
+  I('embed', 'Token embeddings', 'known', 'A learned vector for every token.', [['aiayn', 'p. 5'], ['it', 'part 2'], ['udl', 'p. 210']]),
+  I('posenc', 'Positional encoding', 'known', 'Adds the position to each embedding, so order is not lost.', [['aiayn', 'p. 6'], ['it', 'part 7']]),
+  I('layernorm', 'Layer normalization', 'known', 'Rescales each vector to mean 0 and spread 1.', [['udl', 'p. 203'], ['aiayn', 'p. 3']]),
+  I('residual', 'Residual connection', 'known', 'Adds a layer\'s input to its output, so deep networks train.', [['udl', 'pp. 186–190'], ['it', 'part 8']]),
+  I('block', 'Transformer block', 'known', 'Attention, then a small network, each with a residual and a norm.', [['aiayn', 'p. 3'], ['it', 'part 8'], ['udl', 'pp. 207–212']]),
+  I('tokens', 'Tokenization', 'unexplored', 'Cutting text into pieces from a fixed vocabulary.', [['udl', 'p. 210'], ['ie', 'ch. 2']]),
+  I('rope', 'Rotary position embedding', 'unexplored', 'Rotates queries and keys by an angle that depends on the position.', [['ie', 'ch. 4']]),
+  I('encdec', 'Encoder–decoder', 'unexplored', 'An encoder reads the input; a decoder writes the output while it attends to it.', [['aiayn', 'pp. 2–3'], ['it', 'part 9']]),
+  I('beam', 'Beam search', 'unexplored', 'Keeps the few best partial outputs at each step.', [['aiayn', 'p. 8']]),
+  I('kv', 'KV cache', 'unexplored', 'Keeps old keys and values, so each new token costs one step, not all of them.', [['ie', 'ch. 5']]),
+  I('batching', 'Continuous batching', 'unexplored', 'Lets new requests join a running batch at any step.', [['ie', 'ch. 6']]),
+  I('flash', 'FlashAttention', 'unexplored', 'Computes attention in tiles that fit fast memory.', [['ie', 'ch. 7']]),
+  I('quant', 'Quantization', 'unexplored', 'Stores weights in fewer bits to save memory and time.', [['ie', 'ch. 8']]),
+  I('repl', 'Replication', 'unexplored', 'Keeps copies of the same data on several machines.', [['ddia', 'ch. 5']]),
+  I('part', 'Partitioning', 'unexplored', 'Splits a large dataset across machines.', [['ddia', 'ch. 6']]),
+  I('tx', 'Transactions', 'unexplored', 'Groups several writes so they all happen or none do.', [['ddia', 'ch. 7']]),
+  I('consist', 'Consistency models', 'unexplored', 'What a reader can see after a write, across machines.', [['ddia', 'ch. 9']]),
+]
+let LINKS = [
+  ['vectors', 'dot'], ['vectors', 'matmul'], ['matmul', 'linear'], ['dot', 'linear'], ['linear', 'mlp'], ['relu', 'mlp'],
+  ['loss', 'grad'], ['grad', 'gd'], ['mlp', 'backprop'], ['grad', 'backprop'], ['softmax', 'xent'], ['loss', 'xent'],
+  ['softmax', 'attention'], ['attention', 'sdpa'], ['sdpa', 'mha'], ['matmul', 'mha'], ['tokens', 'embed'],
+  ['embed', 'posenc'], ['posenc', 'rope'], ['mha', 'block'], ['layernorm', 'block'], ['residual', 'block'], ['mlp', 'block'],
+  ['posenc', 'block'], ['block', 'encdec'], ['encdec', 'beam'], ['kv', 'batching'], ['sdpa', 'flash'], ['matmul', 'quant'],
+  ['part', 'repl'], ['tx', 'consist'],
+]
+// gaps: ideas that should sit between two cells and are not on the map yet (the model proposes 1-3; you accept them)
+let GAPS = [
+  { id: 'g1', between: ['dot', 'attention'], ideas: [
+    ['Similarity as a dot product', 'Why a large dot product means "these two match". The step from the dot product to attention scores.'],
+    ['Query, key and value', 'Three projections of each token: what it looks for, what it offers, what it passes on.']] },
+  { id: 'g2', between: ['gd', 'adam'], ideas: [['Momentum', 'Keep part of the last step, so noisy gradients average out. Adam builds on it.']] },
+  { id: 'g3', between: ['attention', 'kv'], ideas: [
+    ['Autoregressive decoding', 'A model writes one token at a time, each from all the tokens before it.'],
+    ['Causal masking', 'A token may attend only to earlier tokens.']] },
+  { id: 'g4', between: ['repl', 'consist'], ideas: [
+    ['Leaders and followers', 'One machine takes the writes; the others copy them.'],
+    ['Replication lag', 'A follower can be behind: a read may show old data.'],
+    ['Quorums', 'Read and write enough copies that they always overlap.']] },
+]
+
+// ------------------------------------------------------------------ layout: a force simulation (gaps take space too)
+const R = 17
+let nodes, links, byId
+function layoutAll() {
+  nodes = IDEAS.map(d => ({ ...d, r: R }))
+  for (const g of GAPS) nodes.push({ id: g.id, gap: g, r: R * (0.75 + 0.55 * g.ideas.length) })
+  byId = new Map(nodes.map(n => [n.id, n]))
+  links = LINKS.map(([a, b]) => ({ source: a, target: b }))
+  const pull = []
+  for (const g of GAPS) for (const e of g.between) pull.push({ source: g.id, target: e, gap: true })
+  const sim = d3.forceSimulation(nodes)
+    .force('link', d3.forceLink([...links, ...pull]).id(d => d.id).distance(l => l.gap ? l.source.r + R : 2 * R).strength(l => l.gap ? 1 : 0.8))
+    .force('charge', d3.forceManyBody().strength(-38).distanceMax(160))
+    .force('collide', d3.forceCollide(d => d.r + 0.5).strength(1))
+    .force('x', d3.forceX(0).strength(0.11)).force('y', d3.forceY(0).strength(0.13))  // packed: linked cells touch, the land is one piece
+    .stop()
+  for (let i = 0; i < 500; i++) sim.tick()
+}
+
+const COLOR = { learned: 'var(--learned)', known: 'var(--known)', unexplored: 'var(--unexplored)' }
+const LABEL = { learned: 'learned', known: 'known, not learned yet', unexplored: 'not explored' }
+const svg = d3.select('#svg'), tip = document.getElementById('tip'), panel = document.getElementById('panel')
+let root, zoom, view = 'hex', selected = null, showNames = false
+
+// ------------------------------------------------------------------ the three ways to draw it
+const VIEWS = {
+  hex: { name: 'A · Hex cells', why: '<b>A · Hex cells.</b> Each idea is one hex, placed by what it builds on. Learned land is green; known land is blue-gray; land you have not explored is dark. A gap is a group of empty hexes with a dashed edge: point at it to see what is missing there, then add it to the map.' },
+  region: { name: 'B · Organic regions', why: '<b>B · Organic regions.</b> The same cells as soft regions that touch, like land on a map. Linked ideas share a border. A gap is an open, dashed region between them. Grows and shrinks with the number of missing ideas.' },
+  bubble: { name: 'C · Round cells (closest to Obsidian)', why: '<b>C · Round cells.</b> Each idea is a round cell with faint threads to the ideas it builds on, like an Obsidian graph, but the cells are filled by state. A gap is a dashed open circle in the free space between two cells.' },
+}
+
+function draw() {
+  svg.selectAll('*').remove()
+  root = svg.append('g')
+  const content = root.append('g')
+  if (view === 'hex') drawHex(content)
+  else if (view === 'region') drawRegions(content)
+  else drawBubbles(content)
+  if (showNames) content.append('g').selectAll('text').data(nodes.filter(n => !n.gap && (view !== 'hex' || n.hx))).join('text').attr('class', 'label')
+    .attr('x', n => view === 'hex' ? n.hx : n.x).attr('y', n => (view === 'hex' ? n.hy : n.y) + R + 11).text(n => n.title.length > 22 ? n.title.slice(0, 20) + '…' : n.title)
+  zoom = d3.zoom().scaleExtent([0.4, 4]).on('zoom', e => root.attr('transform', e.transform))
+  svg.call(zoom)
+  fit()
+  document.getElementById('count').textContent = `${IDEAS.length} ideas · ${GAPS.reduce((a, g) => a + g.ideas.length, 0)} missing in ${GAPS.length} gaps`
+}
+
+function fit() {
+  const box = root.node().getBBox(), W = svg.node().clientWidth, H = svg.node().clientHeight
+  const k = Math.min(W / (box.width + 60), H / (box.height + 60), 2.2)
+  svg.call(zoom.transform, d3.zoomIdentity.translate(W / 2 - k * (box.x + box.width / 2), H / 2 - k * (box.y + box.height / 2)).scale(k))
+}
+
+function hook(sel, getNode) {
+  sel.on('mousemove', (e, d) => showTip(e, getNode(d))).on('mouseleave', () => { tip.hidden = true; hot(null) })
+    .on('click', (e, d) => { e.stopPropagation(); pick(getNode(d)) })
+}
+
+// A: hex. Snap each cell (most linked first) to the nearest free hex; a gap takes as many hexes as it has ideas.
+function drawHex(g) {
+  const S = 19, W3 = Math.sqrt(3)
+  const toPix = (q, r) => [S * W3 * (q + r / 2), S * 1.5 * r]
+  const round = (x, y) => {
+    const q = (W3 / 3 * x - y / 3) / S, r = (2 / 3 * y) / S
+    let rx = Math.round(q), rz = Math.round(r), ry = Math.round(-q - r)
+    const dx = Math.abs(rx - q), dz = Math.abs(rz - r), dy = Math.abs(ry + q + r)
+    if (dx > dy && dx > dz) rx = -ry - rz; else if (dz > dy) rz = -rx - ry
+    return [rx, rz]
+  }
+  const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]
+  const used = new Map(), key = (q, r) => q + ',' + r
+  const free = (q, r) => {  // nearest free hex, ring by ring
+    if (!used.has(key(q, r))) return [q, r]
+    for (let k = 1; k < 12; k++) {
+      let c = [q - k, r + k]
+      for (const [dq, dr] of DIRS) for (let i = 0; i < k; i++) { if (!used.has(key(...c))) return c; c = [c[0] + dq, c[1] + dr] }
+    }
+  }
+  const deg = new Map(); LINKS.forEach(([a, b]) => { deg.set(a, (deg.get(a) || 0) + 1); deg.set(b, (deg.get(b) || 0) + 1) })
+  const order = [...nodes].sort((a, b) => (b.gap ? 0.5 : deg.get(b.id) || 0) - (a.gap ? 0.5 : deg.get(a.id) || 0))
+  const hexes = []
+  for (const n of order) {
+    const [q, r] = free(...round(n.x, n.y))
+    if (n.gap) {  // the gap's hexes: this one and its free neighbours
+      const mine = [[q, r]]; used.set(key(q, r), n)
+      for (const [dq, dr] of DIRS) { if (mine.length >= n.gap.ideas.length) break; if (!used.has(key(q + dq, r + dr))) { mine.push([q + dq, r + dr]); used.set(key(q + dq, r + dr), n) } }
+      mine.forEach(([a, b]) => hexes.push({ n, q: a, r: b }))
+      ;[n.hx, n.hy] = toPix(q, r)
+    } else { used.set(key(q, r), n); hexes.push({ n, q, r }); [n.hx, n.hy] = toPix(q, r) }
+  }
+  const pts = d3.range(6).map(i => { const a = Math.PI / 180 * (60 * i - 30); return [S * Math.cos(a), S * Math.sin(a)] })
+  const poly = (q, r) => { const [x, y] = toPix(q, r); return pts.map(([a, b]) => [x + a * 0.96, y + b * 0.96].join(',')).join(' ') }
+  const cells = g.append('g').selectAll('polygon').data(hexes).join('polygon').attr('points', h => poly(h.q, h.r))
+    .attr('class', h => h.n.gap ? 'gapcell' : 'cell')
+    .attr('fill', h => h.n.gap ? 'transparent' : COLOR[h.n.state])
+    .attr('stroke', h => h.n.gap ? 'var(--gap)' : h.n.state === 'unexplored' ? 'var(--unexplored-edge)' : '#0b0f17')
+    .attr('stroke-dasharray', h => h.n.gap ? '4 3' : null).attr('stroke-width', h => h.n.gap ? 1.3 : 1)
+  hook(cells, h => h.n)
+  g.append('g').selectAll('text').data(GAPS.map(x => byId.get(x.id))).join('text').attr('class', 'plus').attr('x', n => n.hx).attr('y', n => n.hy + 5).attr('text-anchor', 'middle').text('+')
+}
+
+// B: regions. A Voronoi diagram of the cells (a gap gets one site per missing idea), cut to the land around the cells.
+function drawRegions(g) {
+  const sites = []
+  for (const n of nodes) {
+    if (!n.gap) { sites.push({ n, x: n.x, y: n.y }); continue }
+    const k = n.gap.ideas.length
+    for (let i = 0; i < k; i++) { const a = 2 * Math.PI * i / k; sites.push({ n, x: n.x + (k > 1 ? Math.cos(a) * n.r * 0.45 : 0), y: n.y + (k > 1 ? Math.sin(a) * n.r * 0.45 : 0) }) }
+  }
+  const xs = sites.map(s => s.x), ys = sites.map(s => s.y)
+  const vor = d3.Delaunay.from(sites, s => s.x, s => s.y).voronoi([d3.min(xs) - 60, d3.min(ys) - 60, d3.max(xs) + 60, d3.max(ys) + 60])
+  const clip = g.append('clipPath').attr('id', 'land')
+  clip.selectAll('circle').data(sites).join('circle').attr('cx', s => s.x).attr('cy', s => s.y).attr('r', R * 1.75)
+  const land = g.append('g').attr('clip-path', 'url(#land)')
+  const cells = land.selectAll('path').data(sites).join('path').attr('d', (s, i) => vor.renderCell(i))
+    .attr('class', s => s.n.gap ? 'gapcell' : 'cell')
+    .attr('fill', s => s.n.gap ? '#0d121c' : COLOR[s.n.state])
+    .attr('stroke', s => s.n.gap ? 'var(--gap)' : '#0b0f17').attr('stroke-width', s => s.n.gap ? 1.2 : 2.2)
+    .attr('stroke-dasharray', s => s.n.gap ? '4 3' : null)
+  hook(cells, s => s.n)
+  g.append('g').selectAll('text').data(GAPS.map(x => byId.get(x.id))).join('text').attr('class', 'plus').attr('x', n => n.x).attr('y', n => n.y + 5).attr('text-anchor', 'middle').text('+')
+  for (const n of nodes) { n.hx = n.x; n.hy = n.y }
+}
+
+// C: round cells with faint threads.
+function drawBubbles(g) {
+  g.append('g').selectAll('line').data(links).join('line').attr('class', 'link')
+    .attr('x1', l => byId.get(l.source.id || l.source).x).attr('y1', l => byId.get(l.source.id || l.source).y)
+    .attr('x2', l => byId.get(l.target.id || l.target).x).attr('y2', l => byId.get(l.target.id || l.target).y)
+  const gaps = g.append('g').selectAll('g').data(nodes.filter(n => n.gap)).join('g').attr('class', 'gapcell')
+  gaps.append('circle').attr('class', 'gapfill').attr('cx', n => n.x).attr('cy', n => n.y).attr('r', n => n.r - 3)
+    .attr('fill', 'transparent').attr('stroke', 'var(--gap)').attr('stroke-dasharray', '4 3').attr('stroke-width', 1.2)
+  gaps.append('text').attr('class', 'plus').attr('x', n => n.x).attr('y', n => n.y + 5).attr('text-anchor', 'middle').text('+')
+  hook(gaps, n => n)
+  const cells = g.append('g').selectAll('circle').data(nodes.filter(n => !n.gap)).join('circle').attr('class', 'cell')
+    .attr('cx', n => n.x).attr('cy', n => n.y).attr('r', R - 2).attr('fill', n => COLOR[n.state])
+    .attr('stroke', n => n.state === 'unexplored' ? 'var(--unexplored-edge)' : '#0b0f17').attr('stroke-width', 1.5)
+  hook(cells, n => n)
+  for (const n of nodes) { n.hx = n.x; n.hy = n.y }
+}
+
+// ------------------------------------------------------------------ hover and click
+function showTip(e, n) {
+  const box = document.getElementById('mapbox').getBoundingClientRect()
+  if (n.gap) {
+    const [a, b] = n.gap.between.map(id => byId.get(id).title)
+    tip.innerHTML = `<b>Something is missing here</b><span class="mute">between “${a}” and “${b}”: ${n.gap.ideas.map(i => i[0]).join(', ')}.</span><div class="small" style="margin-top:4px">Click to see and add.</div>`
+  } else {
+    tip.innerHTML = `<b>${n.title}</b><span class="pill" style="border-color:${COLOR[n.state]};margin:3px 0;display:inline-block">${LABEL[n.state]}</span><div class="mute">${n.say}</div><div class="small mute" style="margin-top:3px">${n.srcs.length} source${n.srcs.length > 1 ? 's' : ''} · click to see them</div>`
+  }
+  tip.hidden = false
+  const x = e.clientX - box.left + 14, y = e.clientY - box.top + 14
+  tip.style.left = Math.min(x, box.width - tip.offsetWidth - 8) + 'px'; tip.style.top = Math.min(y, box.height - tip.offsetHeight - 8) + 'px'
+  hot(n)
+}
+function hot(n) { svg.selectAll('.link').classed('hot', l => !!n && ((l.source.id || l.source) === n.id || (l.target.id || l.target) === n.id)) }
+
+function pick(n) {
+  selected = n
+  svg.selectAll('.cell, .gapcell polygon, .gapcell').classed('sel', false)
+  svg.selectAll('.cell').filter(d => (d.n || d) === n).classed('sel', true)
+  if (n.gap) return gapPanel(n)
+  const builds = LINKS.filter(([, b]) => b === n.id).map(([a]) => a), leads = LINKS.filter(([a]) => a === n.id).map(([, b]) => b)
+  const gapsHere = GAPS.filter(g => g.between.includes(n.id))
+  panel.innerHTML = `<span class="pill" style="border-color:${COLOR[n.state]}">${LABEL[n.state]}</span>
+    <h2>${n.title}</h2><div class="mute">${n.say}</div>
+    <div class="eyebrow">Sources (${n.srcs.length})</div>
+    <div>${n.srcs.map(([s, where]) => `<div class="src"><span class="ic">${IC[SRC[s].kind]}</span><div>${SRC[s].title}<div class="w">${SRC[s].kind} · ${where}</div></div></div>`).join('')}</div>
+    <div class="small mute" style="margin-top:6px">The tutor picks from these sources when it writes the lesson. Your answers change how the lesson is built, not what it is about.</div>
+    ${builds.length ? `<div class="eyebrow">Builds on</div><div class="chips">${builds.map(id => `<button data-go="${id}">${byId.get(id).title}</button>`).join('')}</div>` : ''}
+    ${leads.length ? `<div class="eyebrow">Leads to</div><div class="chips">${leads.map(id => `<button data-go="${id}">${byId.get(id).title}</button>`).join('')}</div>` : ''}
+    ${gapsHere.length ? `<div class="eyebrow">Missing next to it</div><div class="chips">${gapsHere.map(g => `<button data-go="${g.id}">+ ${g.ideas.map(i => i[0]).join(', ')}</button>`).join('')}</div>` : ''}
+    <button class="btn">${n.state === 'learned' ? 'Open the lesson' : n.state === 'known' ? 'Continue the lesson' : 'Start the lesson'}</button>`
+  panel.querySelectorAll('[data-go]').forEach(b => b.onclick = () => pick(byId.get(b.dataset.go)))
+}
+
+function gapPanel(n) {
+  const [a, b] = n.gap.between.map(id => byId.get(id))
+  panel.innerHTML = `<span class="pill" style="border-style:dashed">gap</span>
+    <h2>Something is missing here</h2>
+    <div class="mute">Between <a href="#" data-go="${a.id}" style="color:var(--acc)">${a.title}</a> and <a href="#" data-go="${b.id}" style="color:var(--acc)">${b.title}</a>, the tutor found ${n.gap.ideas.length === 1 ? 'one idea' : n.gap.ideas.length + ' ideas'} that connect them. Add one to the map: it becomes a cell, and the gap shrinks.</div>
+    ${n.gap.ideas.map(([t, say], i) => `<div class="sugg"><div class="row"><b>${t}</b><button class="btn small" data-add="${i}">Add to map</button></div><div class="mute small">${say}</div></div>`).join('')}
+    <div class="small mute" style="margin-top:8px">Not right? The gap can also grow: “Find more” asks the tutor again.</div>
+    <button class="btn" data-more="1">Find more</button>`
+  panel.querySelectorAll('[data-go]').forEach(x => x.onclick = e => { e.preventDefault(); pick(byId.get(x.dataset.go)) })
+  panel.querySelectorAll('[data-add]').forEach(x => x.onclick = () => accept(n.gap, +x.dataset.add))
+  panel.querySelector('[data-more]').onclick = () => more(n.gap)
+}
+
+/** Accept a suggestion: it becomes a cell (not explored yet) between the two ideas; the gap shrinks or closes. */
+function accept(g, i) {
+  const [title, say] = g.ideas[i]
+  const id = 'new-' + title.toLowerCase().replace(/\W+/g, '-')
+  IDEAS.push(I(id, title, 'unexplored', say, [['udl', 'found by the tutor']]))
+  LINKS = LINKS.filter(([a, b]) => !(a === g.between[0] && b === g.between[1]))
+  LINKS.push([g.between[0], id], [id, g.between[1]])
+  g.ideas.splice(i, 1)
+  if (!g.ideas.length) GAPS = GAPS.filter(x => x !== g)
+  else { g.between = [id, g.between[1]] }  // what is still missing sits after the new cell
+  layoutAll(); draw(); pick(byId.get(id))
+}
+/** "Find more": in the mock, one more idea joins the gap, so the gap grows. */
+function more(g) {
+  if (g.ideas.length >= 3) { panel.querySelector('[data-more]').textContent = 'At most 3 at a time'; return }
+  g.ideas.push(['Another idea the tutor found', 'In the real app the tutor reads your sources and the two cells again.'])
+  layoutAll(); draw(); pick(byId.get(g.id))
+}
+
+// ------------------------------------------------------------------ page
+const tabs = document.getElementById('tabs')
+tabs.innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="tab" data-v="${k}">${v.name}</button>`).join('')
+tabs.querySelectorAll('.tab').forEach(b => b.onclick = () => { view = b.dataset.v; select() })
+function select() {
+  tabs.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.v === view))
+  document.getElementById('why').innerHTML = VIEWS[view].why
+  draw()
+  if (selected) pick(byId.get(selected.id) || selected)
+}
+document.getElementById('names').onchange = e => { showNames = e.target.checked; draw() }
+document.getElementById('zin').onclick = () => svg.transition().call(zoom.scaleBy, 1.3)
+document.getElementById('zout').onclick = () => svg.transition().call(zoom.scaleBy, 1 / 1.3)
+document.getElementById('zfit').onclick = () => fit()
+svg.on('click', () => {})
+layoutAll()
+select()
+</script>
+</body>
+</html>
