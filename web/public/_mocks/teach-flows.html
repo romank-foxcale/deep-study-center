@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teach me: three flows</title>
+<style>
+  :root { --bg: #0b0f17; --card: #131a26; --card2: #182131; --line: #263247; --fg: #e6eaf2; --mute: #8b95aa; --acc: #8fb3ff;
+          --ok: #8fdcaa; --okbg: #13291f; --bad: #ff8a80; --badbg: #3a1a18; --warn: #f0b75a; --warnbg: #33270f;
+          --new: #67b7ff; --part: #f0b75a; --known: #8fdcaa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 16px 40px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 18px; margin: 0 0 8px; } h3 { font-size: 15px; margin: 0 0 6px; }
+  .mute { color: var(--mute); } .small { font-size: 13px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .tab { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; font-size: 14px; }
+  .tab.on { border-color: var(--acc); background: #1b2740; }
+  .why { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 8px 0 14px; font-size: 13.5px; }
+  .why b { color: var(--acc); }
+  .steps { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--mute); margin-bottom: 12px; }
+  .steps span { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); }
+  .steps span.on { color: var(--fg); border-color: var(--acc); background: #1b2740; }
+  .steps span.done { color: var(--ok); border-color: #2c4a3a; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; }
+  @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
+  .btn { background: #1d2a44; color: var(--fg); border: 1px solid var(--acc); border-radius: 10px; padding: 7px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  .btn.ghost { border-color: var(--line); background: var(--card2); }
+  .btn.small { padding: 4px 10px; font-size: 13px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .opt { display: block; width: 100%; text-align: left; background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 10px;
+         padding: 9px 12px; margin: 6px 0; font: inherit; cursor: pointer; }
+  .opt:hover { border-color: var(--acc); }
+  .opt.right { border-color: var(--ok); background: var(--okbg); } .opt.wrong { border-color: var(--bad); background: var(--badbg); }
+  .opt.idk { color: var(--mute); }
+  .bar { height: 8px; background: var(--card2); border-radius: 999px; overflow: hidden; margin: 6px 0 4px; }
+  .bar i { display: block; height: 100%; background: var(--acc); transition: width .3s; }
+  .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); }
+  .pill.new { color: var(--new); border-color: #2a4a6e; } .pill.part { color: var(--part); border-color: #5a4520; } .pill.known { color: var(--known); border-color: #2c4a3a; }
+  .ready { font-size: 12px; color: var(--ok); }
+  .fb { border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 14px; }
+  .fb.ok { background: var(--okbg); border: 1px solid #2c4a3a; } .fb.no { background: var(--badbg); border: 1px solid #5a2a26; }
+  .fb.hint { background: var(--warnbg); border: 1px solid #5a4520; }
+  table.freq { border-collapse: collapse; margin: 8px 0; font-size: 14px; }
+  table.freq td, table.freq th { border: 1px solid var(--line); padding: 4px 12px; text-align: center; }
+  table.freq th { color: var(--mute); font-weight: 500; }
+  input.ans { background: var(--card2); border: 1px solid var(--line); color: var(--fg); border-radius: 8px; padding: 6px 10px; font: inherit; width: 110px; }
+  .chunk { font-size: 15.5px; } .chunk p { margin: 6px 0; }
+  .dots { display: flex; gap: 5px; margin: 0 0 10px; } .dots i { width: 26px; height: 5px; border-radius: 3px; background: var(--card2); }
+  .dots i.done { background: var(--ok); } .dots i.on { background: var(--acc); }
+  svg text { font-family: system-ui, sans-serif; }
+  .node rect { rx: 9; stroke-width: 1.5; cursor: pointer; }
+  .node text { font-size: 12.5px; fill: var(--fg); pointer-events: none; }
+  .node.skip rect { stroke-dasharray: 4 3; opacity: .55; } .node.skip text { opacity: .55; }
+  .node.sel rect { stroke: #fff !important; stroke-width: 2.5; }
+  .node.open rect { filter: drop-shadow(0 0 6px #8fb3ff88); }
+  .edge { stroke: #4a5874; stroke-width: 1.6; fill: none; marker-end: url(#arr); }
+  .side h3 { margin-top: 2px; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--mute); margin: 6px 0; }
+  .sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; vertical-align: -1px; margin-right: 4px; }
+  .toggle { display: flex; gap: 6px; margin: 8px 0; }
+  .toggle button { flex: 1; }
+  .toggle .on { border-color: var(--acc); background: #1b2740; }
+  .tree-node circle { stroke-width: 1.6; cursor: pointer; transition: all .2s; }
+  .tree-node text { font-size: 12px; fill: var(--fg); text-anchor: middle; pointer-events: none; }
+  .tree-node.pick circle { stroke: var(--warn) !important; stroke-width: 3; }
+  .tree-edge { stroke: #5a6886; stroke-width: 1.5; }
+  .bitlab { font-size: 11px; fill: var(--warn); text-anchor: middle; }
+  .cost { font-size: 22px; font-weight: 600; }
+  .note { border-left: 3px solid var(--acc); padding: 4px 10px; margin: 8px 0; font-size: 14px; background: #0f1625; border-radius: 0 8px 8px 0; }
+  .note.bad { border-color: var(--bad); } .note.good { border-color: var(--ok); }
+  .hidden { display: none !important; }
+  code { background: #161d2c; padding: 1px 5px; border-radius: 4px; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>"Teach me Huffman coding": three flows</h1>
+  <div class="mute small">A mock. Nothing is saved. All three flows use the same placement and the same plan graph; they differ in the Learn step.</div>
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-t="place">1 · Placement (all flows)</button>
+    <button class="tab" data-t="plan">2 · Plan graph (all flows)</button>
+    <button class="tab" data-t="A">3A · Learn: guided path</button>
+    <button class="tab" data-t="B">3B · Learn: adapted to you</button>
+    <button class="tab" data-t="C">3C · Learn: build it by hand</button>
+  </div>
+
+  <!-- ============================================================ placement -->
+  <section id="place">
+    <div class="why"><b>What changed:</b> a counter and a bar show where you are ("question 3 of at most 8"). The next question is made while you answer
+      (one for a right answer and one for a wrong one), so it shows at once. "Show my plan now" ends it at any time.</div>
+    <div class="card" style="max-width:720px">
+      <div class="row" style="justify-content:space-between">
+        <b>Where you stand: Huffman coding</b>
+        <span class="small mute" id="pCount"></span>
+      </div>
+      <div class="bar"><i id="pBar"></i></div>
+      <div class="small mute" id="pHint">Usually 5–8 questions. It stops early when it knows enough.</div>
+      <div id="pBody" style="margin-top:12px"></div>
+      <div class="row" style="justify-content:space-between;margin-top:10px">
+        <span class="ready" id="pReady">● next question ready</span>
+        <button class="btn ghost small" id="pStop">Show my plan now</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ plan -->
+  <section id="plan" class="hidden">
+    <div class="why"><b>What changed:</b> the plan is a graph, not a checklist. An arrow means "needed for". Ideas side by side can be learned in any order.
+      Click a box to see what is in it and what placement found. "Skip, I know it" and "Learn it" both work, as often as you like.</div>
+    <div class="grid">
+      <div class="card">
+        <div class="legend"><span><i class="sw" style="background:var(--new)"></i>new to you</span><span><i class="sw" style="background:var(--part)"></i>partly known</span>
+          <span><i class="sw" style="background:var(--known)"></i>you know it (skipped)</span><span>glow = you can start it now</span></div>
+        <svg id="planSvg" viewBox="0 0 640 430" style="width:100%;height:auto"></svg>
+        <div class="row" style="justify-content:space-between"><span class="small mute" id="planSum"></span><button class="btn" onclick="go('A')">Start learning</button></div>
+      </div>
+      <div class="card side" id="planSide"></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ A -->
+  <section id="A" class="hidden">
+    <div class="why"><b>Flow A, guided path.</b> Every idea follows the same order: a small worked example → the rule in 3–5 sentences →
+      a problem that is half solved → a full problem. Nothing is graded before you were taught. A wrong answer gives the reason, then a hint,
+      then the worked step, then a new similar problem. The idea is done after 2 right answers with no help.</div>
+    <div class="grid">
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><h2 id="aTitle">Merge the two rarest symbols</h2><span class="small mute" id="aPart"></span></div>
+        <div class="dots" id="aDots"></div>
+        <div class="chunk" id="aBody"></div>
+        <div class="row" style="justify-content:space-between;margin-top:12px">
+          <span class="ready">● next part ready</span>
+          <div class="row"><button class="btn ghost small" id="aBack">Back</button><button class="btn" id="aNext">Continue</button></div>
+        </div>
+      </div>
+      <div class="card side">
+        <h3>Your plan</h3>
+        <svg id="aMini" viewBox="0 0 640 430" style="width:100%;height:auto"></svg>
+        <div class="small mute">You are on the glowing box. 2 of 5 ideas done.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ B -->
+  <section id="B" class="hidden">
+    <div class="why"><b>Flow B, adapted to you.</b> Each idea uses its placement result. <b>New</b>: taught like flow A.
+      <b>Partly known</b>: one problem first; right → a 3-line summary and on you go; wrong → only the part you missed is taught, then a similar problem.
+      <b>Known</b>: skipped (you can open it). When two ideas are open, you choose which one comes next.</div>
+    <div class="grid">
+      <div class="card" id="bMain"></div>
+      <div class="card side">
+        <h3>Open now</h3>
+        <div class="small mute">The ideas whose needed ideas are all done.</div>
+        <div id="bPick" style="margin-top:8px"></div>
+        <svg id="bMini" viewBox="0 0 640 430" style="width:100%;height:auto;margin-top:8px"></svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ C -->
+  <section id="C" class="hidden">
+    <div class="why"><b>Flow C, build it by hand.</b> Very little text. You do the algorithm yourself: click two symbols to merge them.
+      Each move gets a one-line note at once. A poor move shows its cost, so you see <i>why</i> the rarest pair is the right choice.
+      Best for algorithms and processes; a proof would still use flow A or B.</div>
+    <div class="grid">
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><h2>Build a Huffman code for "ABRACADABRA"</h2>
+          <button class="btn ghost small" id="cReset">Start again</button></div>
+        <div class="small mute">Counts: A 5, B 2, R 2, C 1, D 1. Click two circles to merge them into one.</div>
+        <svg id="cSvg" viewBox="0 0 640 330" style="width:100%;height:auto;margin-top:6px"></svg>
+        <div id="cNotes"></div>
+      </div>
+      <div class="card side">
+        <h3>Extra bits so far</h3>
+        <div class="cost" id="cCost">0</div>
+        <div class="small mute">Every merge pushes its symbols one level deeper: each of their letters costs 1 more bit. So a merge costs the sum of its counts.</div>
+        <div class="small" style="margin-top:10px">Best possible total: <b>23</b> bits (a 3-bit fixed code needs 33).</div>
+        <div id="cDone" class="hidden" style="margin-top:12px"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ------------------------------------------------------------ tabs */
+const SECTIONS = ['place', 'plan', 'A', 'B', 'C']
+function go(t) {
+  SECTIONS.forEach(s => document.getElementById(s).classList.toggle('hidden', s !== t))
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.t === t))
+  window.scrollTo(0, 0)
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => go(b.dataset.t))
+const $ = id => document.getElementById(id)
+const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+
+/* ------------------------------------------------------------ placement */
+const QS = [
+  { q: 'Which code can you always read back with no gaps between the codewords?', o: ['A: 0, B: 01, C: 11', 'A: 0, B: 10, C: 11', 'A: 1, B: 10, C: 100'], a: 1,
+    why: 'No codeword starts another one (prefix-free), so the reader always knows where a codeword ends.' },
+  { q: 'Letters A, B, C appear 6, 3 and 1 times. Codes: A=0, B=10, C=11. How many bits for the whole text?', o: ['10', '14', '20'], a: 1,
+    why: '6×1 + 3×2 + 1×2 = 14 bits.' },
+  { q: 'In the best prefix code, which letters sit deepest in the code tree?', o: ['The most common ones', 'The rarest ones', 'It does not matter'], a: 1,
+    why: 'A deep letter costs many bits each time it appears, so it should appear rarely.' },
+  { q: 'Huffman merges two symbols at each step. Which two?', o: ['The two most common', 'The two rarest', 'Any two next to each other'], a: 1,
+    why: 'Merging adds their total count to the cost, so the two smallest counts add the least.' },
+]
+let pI = 0, pAns = []
+function pRender() {
+  const max = 8
+  $('pCount').textContent = pI < QS.length ? `Question ${pI + 1} of at most ${max}` : 'Done'
+  $('pBar').style.width = `${Math.min(100, (pI / 5) * 100)}%`
+  if (pI >= QS.length) {
+    $('pReady').classList.add('hidden')
+    $('pBody').innerHTML = `<h3>Where you stand</h3>
+      <div class="small">You know prefix-free codes and how to count the bits of a text. You were not sure why rare letters go deep, and you guessed the merge rule.</div>
+      <ul class="small"><li><span class="pill known">known</span> Prefix-free codes · Symbol counts · Bits of a text</li>
+      <li><span class="pill part">partly</span> Code tree · Rare letters go deepest</li>
+      <li><span class="pill new">new</span> Merge the two rarest · Huffman algorithm</li></ul>
+      <button class="btn" onclick="go('plan')">See my plan</button>`
+    return
+  }
+  const q = QS[pI]
+  $('pBody').innerHTML = `<div style="font-size:16px">${esc(q.q)}</div>` +
+    q.o.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('') +
+    `<button class="opt idk" data-i="-1">I don't know</button><div id="pFb"></div>`
+  $('pBody').querySelectorAll('.opt').forEach(b => b.onclick = () => {
+    const i = +b.dataset.i
+    $('pBody').querySelectorAll('.opt').forEach(x => { x.disabled = true; if (+x.dataset.i === q.a) x.classList.add('right') })
+    if (i !== q.a && i >= 0) b.classList.add('wrong')
+    $('pFb').innerHTML = `<div class="fb ${i === q.a ? 'ok' : 'no'}">${i === q.a ? 'Right.' : i < 0 ? 'Fine: that tells us where to start.' : 'Not quite.'} ${esc(q.why)}</div>
+      <button class="btn" id="pNext">Next question</button>`
+    $('pNext').onclick = () => { pI++; pRender() }
+  })
+}
+$('pStop').onclick = () => { pI = QS.length; pRender() }
+pRender()
+
+/* ------------------------------------------------------------ plan graph */
+const IDEAS = [
+  { k: 'prefix', t: 'Prefix-free codes', x: 40, y: 340, lv: 'known', has: 'No codeword is the start of another one, so a text reads back with no gaps.' },
+  { k: 'count', t: 'Symbol counts', x: 330, y: 340, lv: 'known', has: 'How often each letter appears in the text.' },
+  { k: 'tree', t: 'Code tree', x: 40, y: 240, lv: 'part', need: ['prefix'], has: 'A prefix code is a tree: left = 0, right = 1, a letter at each leaf. Depth = code length.' },
+  { k: 'bits', t: 'Bits of a text', x: 330, y: 240, lv: 'known', need: ['count'], has: 'Total bits = Σ count × code length.' },
+  { k: 'deep', t: 'Rare letters go deepest', x: 185, y: 150, lv: 'part', need: ['tree', 'bits'], has: 'In a best code the two rarest letters are siblings at the deepest level.' },
+  { k: 'merge', t: 'Merge the two rarest', x: 40, y: 60, lv: 'new', need: ['deep'], has: 'Join the two rarest into one symbol whose count is their sum. The problem gets one symbol smaller.' },
+  { k: 'cost', t: 'A merge costs its sum', x: 330, y: 60, lv: 'new', need: ['deep'], has: 'Each merge adds the sum of the two counts to the total bits.' },
+  { k: 'huff', t: 'Huffman algorithm', x: 185, y: -20, lv: 'new', need: ['merge', 'cost'], target: true, has: 'Repeat the merge until one tree is left. Read the codes off the tree.' },
+]
+const W = 200, H = 46, OY = 40
+const COL = { new: 'var(--new)', part: 'var(--part)', known: 'var(--known)' }
+const planState = Object.fromEntries(IDEAS.map(i => [i.k, i.lv === 'known' ? 'skip' : 'learn']))
+let planSel = 'merge'
+const done = new Set(['tree', 'deep'])
+function drawPlan(svg, opts = {}) {
+  const by = Object.fromEntries(IDEAS.map(i => [i.k, i]))
+  let s = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#4a5874"/></marker></defs>`
+  for (const i of IDEAS) for (const n of i.need || []) {
+    const a = by[n], x1 = a.x + W / 2, y1 = a.y + OY, x2 = i.x + W / 2, y2 = i.y + OY + H
+    s += `<path class="edge" d="M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2 + 4}"/>`
+  }
+  for (const i of IDEAS) {
+    const skip = planState[i.k] === 'skip', isDone = opts.progress && done.has(i.k)
+    const open = opts.progress && !isDone && !skip && (i.need || []).every(n => done.has(n) || planState[n] === 'skip')
+    const cls = ['node', skip && 'skip', i.k === (opts.sel ?? planSel) && 'sel', open && 'open'].filter(Boolean).join(' ')
+    const fill = isDone ? '#13291f' : '#151d2b'
+    s += `<g class="${cls}" data-k="${i.k}"><rect x="${i.x}" y="${i.y + OY}" width="${W}" height="${H}" fill="${fill}" stroke="${COL[i.lv]}"/>
+      <text x="${i.x + 12}" y="${i.y + OY + 20}">${isDone ? '✓ ' : ''}${esc(i.t)}${i.target ? ' ★' : ''}</text>
+      <text x="${i.x + 12}" y="${i.y + OY + 36}" style="font-size:11px;fill:var(--mute)">${skip ? 'skipped · you know it' : isDone ? 'done' : open ? 'open now' : { new: 'new to you', part: 'partly known', known: 'known' }[i.lv]}</text></g>`
+  }
+  svg.innerHTML = s
+  if (opts.click) svg.querySelectorAll('.node').forEach(g => g.onclick = () => opts.click(g.dataset.k))
+}
+function planRender() {
+  drawPlan($('planSvg'), { click: k => { planSel = k; planRender() } })
+  const i = IDEAS.find(x => x.k === planSel), skip = planState[i.k] === 'skip'
+  $('planSide').innerHTML = `<span class="pill ${i.lv}">${{ new: 'new to you', part: 'partly known', known: 'you know it' }[i.lv]}</span>
+    <h3 style="margin-top:8px">${esc(i.t)}</h3><div class="small">${esc(i.has)}</div>
+    <div class="small mute" style="margin-top:8px">${i.lv === 'part' ? 'Placement: you knew the tree, but not why depth = code length.' : i.lv === 'known' ? 'Placement: you answered this right with good reasons.' : 'Placement: you guessed this one.'}</div>
+    ${i.target ? '<div class="small" style="margin-top:8px">★ This is the goal of the plan; it cannot be skipped.</div>' : `
+    <div class="toggle"><button class="btn small ${!skip ? 'on' : 'ghost'}" id="tLearn">Learn it</button><button class="btn small ${skip ? 'on' : 'ghost'}" id="tSkip">Skip, I know it</button></div>`}`
+  if (!i.target) { $('tLearn').onclick = () => { planState[i.k] = 'learn'; planRender() }; $('tSkip').onclick = () => { planState[i.k] = 'skip'; planRender() } }
+  const n = IDEAS.filter(x => planState[x.k] === 'learn').length
+  $('planSum').textContent = `${n} ideas to learn · about ${n * 6} min`
+}
+planRender()
+
+/* ------------------------------------------------------------ A: guided path */
+const TREE_SVG = (codes) => `<svg viewBox="0 0 300 170" style="width:300px;max-width:100%">
+  <g stroke="#5a6886" stroke-width="1.5"><line x1="150" y1="20" x2="80" y2="70"/><line x1="150" y1="20" x2="220" y2="70"/>
+  <line x1="220" y1="70" x2="180" y2="120"/><line x1="220" y1="70" x2="260" y2="120"/></g>
+  <g font-size="11" fill="var(--warn)" text-anchor="middle"><text x="108" y="40">0</text><text x="192" y="40">1</text><text x="193" y="96">0</text><text x="248" y="96">1</text></g>
+  <g font-size="12" fill="var(--fg)" text-anchor="middle">
+  <circle cx="150" cy="20" r="15" fill="#182131" stroke="#8fb3ff"/><text x="150" y="24">9</text>
+  <circle cx="80" cy="70" r="17" fill="#182131" stroke="#8fdcaa"/><text x="80" y="74">A 5</text>
+  <circle cx="220" cy="70" r="15" fill="#182131" stroke="#8fb3ff"/><text x="220" y="74">4</text>
+  <circle cx="180" cy="120" r="17" fill="#182131" stroke="#8fdcaa"/><text x="180" y="124">B 2</text>
+  <circle cx="260" cy="120" r="15" fill="#182131" stroke="#f0b75a"/><text x="260" y="124">2</text></g>
+  ${codes ? '<g font-size="11" fill="var(--mute)" text-anchor="middle"><text x="80" y="102">0</text><text x="180" y="152">10</text><text x="260" y="152">C,D…</text></g>' : ''}</svg>`
+const A_CHUNKS = [
+  { h: 'A small example first', body: `<p>A text has 4 letters. Count them:</p>
+     <table class="freq"><tr><th>letter</th><td>A</td><td>B</td><td>C</td><td>D</td></tr><tr><th>count</th><td>5</td><td>2</td><td>1</td><td>1</td></tr></table>
+     <p><b>Step 1.</b> Take the two rarest: C (1) and D (1). Join them into one new symbol <code>CD</code> with count 1 + 1 = <b>2</b>.</p>
+     <p>Now there are 3 symbols: A 5, B 2, CD 2. The problem is one symbol smaller.</p>` },
+  { h: 'Do it again', body: `<p><b>Step 2.</b> The two rarest now are B (2) and CD (2). Join them: count <b>4</b>.</p>
+     <p><b>Step 3.</b> A (5) and the new 4. Join them: <b>9</b>. One tree is left, so we stop.</p>${TREE_SVG(true)}
+     <p>Read each code from the top: left = 0, right = 1. A = <code>0</code>, B = <code>10</code>, C = <code>110</code>, D = <code>111</code>.</p>` },
+  { h: 'The rule', body: `<p><b>Join the two rarest symbols into one. Its count is their sum. Repeat until one tree is left.</b></p>
+     <p>Why the rarest? A join puts both symbols one level deeper, so every one of their letters costs 1 more bit. The two smallest counts cost the least.</p>` },
+  { h: 'Your turn (half done)', ask: true, body: `<p>Counts: <b>E 4, F 3, G 1, H 1</b>. Step 1 is done for you: G + H → <code>GH</code> with count 2.</p>
+     <p>Step 2: which two do you join, and what is the new count?</p>`,
+    opts: ['F and GH → 5', 'E and F → 7', 'E and GH → 6'], a: 0,
+    wrong: { 1: 'You joined the two most common letters. They would both go deeper and cost the most bits.', 2: 'GH (2) is right, but E (4) is not one of the two smallest.' },
+    hint: 'List the counts now: E 4, F 3, GH 2. Which two are the smallest?', step: 'The smallest are GH (2) and F (3). Join them: 2 + 3 = 5.' },
+  { h: 'Your turn (full problem)', ask: true, body: `<p>Counts: <b>P 6, Q 2, R 2, S 1</b>. Do the first join. Which two, and what count?</p>`,
+    opts: ['R and S → 3', 'Q and R → 4', 'P and S → 7'], a: 0,
+    wrong: { 1: 'Q and R are both 2, but S (1) is smaller than both.', 2: 'P (6) is the most common letter; it should stay near the top.' },
+    hint: 'Find the smallest count first. Then the next smallest.', step: 'Smallest: S (1). Next: Q or R (2). Join R and S: 1 + 2 = 3 (Q and S is also right).' },
+]
+let aI = 0, aState = {}
+function aRender() {
+  const c = A_CHUNKS[aI]
+  $('aPart').textContent = `Part ${aI + 1} of ${A_CHUNKS.length}`
+  $('aDots').innerHTML = A_CHUNKS.map((_, i) => `<i class="${i < aI ? 'done' : i === aI ? 'on' : ''}"></i>`).join('')
+  let h = `<h3>${c.h}</h3>${c.body}`
+  if (c.ask) {
+    const st = aState[aI] || (aState[aI] = { tries: 0, done: false })
+    h += c.opts.map((o, i) => `<button class="opt" data-i="${i}" ${st.done ? 'disabled' : ''}>${esc(o)}</button>`).join('') + `<div id="aFb">${st.fb || ''}</div>`
+  }
+  $('aBody').innerHTML = h
+  $('aBack').disabled = aI === 0
+  $('aNext').textContent = aI === A_CHUNKS.length - 1 ? 'Finish idea' : 'Continue'
+  $('aNext').disabled = !!c.ask && !aState[aI].done
+  if (c.ask) $('aBody').querySelectorAll('.opt').forEach(b => b.onclick = () => {
+    const st = aState[aI], i = +b.dataset.i
+    if (i === c.a) { st.done = true; st.fb = `<div class="fb ok">Right. ${st.tries ? 'You got there with help; one more problem like this comes later.' : 'No help needed.'}</div>`; aRender(); return }
+    st.tries++
+    const ladder = [`<div class="fb no"><b>Not this one.</b> ${esc(c.wrong[i] || '')}</div>`,
+      `<div class="fb hint"><b>Hint:</b> ${esc(c.hint)}</div>`,
+      `<div class="fb hint"><b>The worked step:</b> ${esc(c.step)} Now try the same kind of problem: <i>counts K 3, L 1, M 1</i>. (In the app a new problem appears here.)</div>`]
+    st.fb = ladder.slice(0, Math.min(st.tries, 3)).join('')
+    b.classList.add('wrong'); $('aFb').innerHTML = st.fb
+  })
+}
+$('aBack').onclick = () => { aI = Math.max(0, aI - 1); aRender() }
+$('aNext').onclick = () => {
+  if (aI < A_CHUNKS.length - 1) { aI++; aRender() }
+  else $('aBody').innerHTML = `<div class="fb ok"><b>Idea done:</b> "Merge the two rarest". It is now green on your map.</div>
+    <p>Next, open now: <b>A merge costs its sum</b> (it sits beside this one in the plan).</p>`
+}
+aRender()
+drawPlan($('aMini'), { progress: true, sel: 'merge' })
+
+/* ------------------------------------------------------------ B: adapted */
+let bIdea = 'deep', bStep = 'start', bLevel = 'part'
+const B = {
+  deep: { t: 'Rare letters go deepest', lv: 'part',
+    q: 'Counts: A 7, B 1. One letter gets a 1-bit code, the other a 3-bit code. Which gives fewer bits in total?',
+    opts: ['A gets 1 bit, B gets 3 bits', 'A gets 3 bits, B gets 1 bit', 'Both give the same total'], a: 0,
+    sum: ['A deep letter costs many bits every time it appears.', 'So rare letters should be deep and common letters near the top.', 'In a best code, the two rarest letters are siblings at the bottom.'],
+    teach: `<p>Count it. A at 1 bit, B at 3 bits: 7×1 + 1×3 = <b>10</b>. Swap them: 7×3 + 1×1 = <b>22</b>.</p>
+      <p>The common letter pays its length 7 times, so it must get the short code. The rare letter pays only once.</p>`,
+    again: 'Counts: X 1, Y 9. Codes of length 2 and 4. Which letter gets the 4-bit code?', againOpts: ['X', 'Y'], againA: 0 },
+}
+function bRender() {
+  const it = B.deep
+  let h = `<div class="row" style="justify-content:space-between"><h2>${it.t}</h2><span class="pill ${bLevel}">${bLevel === 'part' ? 'partly known' : 'new to you'}</span></div>
+    <div class="small mute">Placement: ${bLevel === 'part' ? 'you knew depth = code length, but not which letters go deep. So we start with one problem.' : 'this is new to you, so we start with an example (as in flow A).'}</div>
+    <div class="row small" style="margin:8px 0"><span class="mute">Try as:</span>
+      <button class="btn small ${bLevel === 'part' ? '' : 'ghost'}" id="bPart">partly known</button><button class="btn small ${bLevel === 'new' ? '' : 'ghost'}" id="bNew">new to you</button></div><hr style="border-color:var(--line)">`
+  if (bLevel === 'new') {
+    h += `<p><b>Example first.</b> Two letters: A appears 7 times, B once. Give one a 1-bit code and the other a 3-bit code.</p>${it.teach}
+      <p class="small mute">…then a half-solved problem and a full problem, as in flow A.</p>`
+  } else if (bStep === 'start') {
+    h += `<div style="font-size:16px">${esc(it.q)}</div>` + it.opts.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('') +
+      `<button class="opt idk" data-i="-1">I don't know: teach me</button>`
+  } else if (bStep === 'right') {
+    h += `<div class="fb ok"><b>Right.</b> You hold this idea. Here it is in 3 lines:</div><ul>${it.sum.map(x => `<li>${x}</li>`).join('')}</ul>
+      <div class="fb ok">Idea done. It took 1 minute instead of 6.</div>`
+  } else if (bStep === 'teach') {
+    h += `<div class="fb no"><b>Let us look at just this part.</b></div>${it.teach}
+      <div style="font-size:16px;margin-top:10px">${esc(it.again)}</div>` + it.againOpts.map((o, i) => `<button class="opt" data-j="${i}">${esc(o)}</button>`).join('') + `<div id="bFb"></div>`
+  }
+  $('bMain').innerHTML = h
+  $('bPart').onclick = () => { bLevel = 'part'; bStep = 'start'; bRender() }
+  $('bNew').onclick = () => { bLevel = 'new'; bRender() }
+  $('bMain').querySelectorAll('.opt[data-i]').forEach(b => b.onclick = () => { bStep = +b.dataset.i === it.a ? 'right' : 'teach'; bRender() })
+  $('bMain').querySelectorAll('.opt[data-j]').forEach(b => b.onclick = () => {
+    const ok = +b.dataset.j === it.againA
+    b.classList.add(ok ? 'right' : 'wrong')
+    $('bFb').innerHTML = ok ? `<div class="fb ok">Right: X appears once, so its long code costs little. Idea done.</div>` : `<div class="fb hint"><b>Hint:</b> which letter pays its code length 9 times?</div>`
+  })
+}
+$('bPick').innerHTML = `<button class="opt" style="border-color:var(--acc)">Rare letters go deepest <span class="pill part">partly</span><div class="small mute">leads to the goal by 2 ideas · ~2 min</div></button>
+  <div class="small mute" style="margin-top:8px">After it, two ideas open side by side. You choose which comes first:</div>
+  <button class="opt" disabled>Merge the two rarest <span class="pill new">new</span></button>
+  <button class="opt" disabled>A merge costs its sum <span class="pill new">new</span></button>`
+bRender()
+done.clear(); done.add('tree')
+drawPlan($('bMini'), { progress: true, sel: 'deep' })
+done.clear(); done.add('tree'); done.add('deep')
+
+/* ------------------------------------------------------------ C: build it by hand */
+const START = [['A', 5], ['B', 2], ['R', 2], ['C', 1], ['D', 1]]
+let forest, picked, cost, notes, nid
+function cInit() {
+  nid = 0
+  forest = START.map(([l, w]) => ({ id: nid++, l, w }))
+  picked = []; cost = 0; notes = []
+  cRender()
+}
+function depthLayout(t, x0, y, out, edges) {  // returns [width, x]
+  if (!t.kids) { const x = x0 + 26; out.push({ t, x, y }); return [52, x] }
+  const [w1, xa] = depthLayout(t.kids[0], x0, y + 60, out, edges)
+  const [w2, xb] = depthLayout(t.kids[1], x0 + w1, y + 60, out, edges)
+  const x = (xa + xb) / 2
+  out.push({ t, x, y }); edges.push([x, y, xa, y + 60, '0'], [x, y, xb, y + 60, '1'])
+  return [w1 + w2, x]
+}
+function cRender() {
+  const out = [], edges = []
+  let x0 = 10
+  const roots = [...forest].sort((a, b) => b.w - a.w)
+  for (const t of roots) { const [w] = depthLayout(t, x0, 30, out, edges); x0 += w + 18 }
+  const final = forest.length === 1
+  let s = edges.map(([x1, y1, x2, y2, b]) => `<line class="tree-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>${final ? `<text class="bitlab" x="${(x1 + x2) / 2 + (b === '0' ? -7 : 7)}" y="${(y1 + y2) / 2}">${b}</text>` : ''}`).join('')
+  for (const { t, x, y } of out) {
+    const isRoot = forest.includes(t), pick = picked.includes(t.id)
+    s += `<g class="tree-node ${pick ? 'pick' : ''}" data-id="${t.id}" style="${isRoot && !final ? '' : 'pointer-events:none'}">
+      <circle cx="${x}" cy="${y}" r="${t.l ? 17 : 14}" fill="${isRoot && !final ? '#1b2740' : '#141b28'}" stroke="${t.l ? '#8fdcaa' : '#8fb3ff'}"/>
+      <text x="${x}" y="${y + 4}">${t.l ? `${t.l} ${t.w}` : t.w}</text></g>`
+  }
+  $('cSvg').innerHTML = s
+  $('cSvg').querySelectorAll('.tree-node').forEach(g => g.onclick = () => cPick(+g.dataset.id))
+  $('cCost').textContent = cost
+  $('cNotes').innerHTML = notes.slice(-3).map(n => `<div class="note ${n.c}">${n.t}</div>`).join('') ||
+    `<div class="note">Start: click the two circles you would join first.</div>`
+  if (final) {
+    const codes = []; (function walk(t, p) { if (t.l) codes.push(`${t.l} = <code>${p || '0'}</code>`); else { walk(t.kids[0], p + '0'); walk(t.kids[1], p + '1') } })(forest[0], '')
+    $('cDone').classList.remove('hidden')
+    $('cDone').innerHTML = `<div class="fb ${cost === 23 ? 'ok' : 'hint'}">${cost === 23 ? '<b>Best code.</b> You found Huffman’s rule yourself: always join the two smallest.' : `<b>${cost} bits.</b> The best is 23. Start again and always join the two smallest.`}</div>
+      <div class="small">Codes: ${codes.join(' · ')}</div><div class="small mute" style="margin-top:6px">Next: one short check, then this idea is done.</div>`
+  } else $('cDone').classList.add('hidden')
+}
+function cPick(id) {
+  if (picked.includes(id)) { picked = picked.filter(x => x !== id); cRender(); return }
+  picked.push(id)
+  if (picked.length < 2) { cRender(); return }
+  const [a, b] = picked.map(i => forest.find(t => t.id === i))
+  const ws = forest.map(t => t.w).sort((x, y) => x - y), best = ws[0] + ws[1], sum = a.w + b.w
+  const name = t => t.l || `(${t.w})`
+  notes.push(sum === best
+    ? { c: 'good', t: `Joined ${name(a)} and ${name(b)}: +${sum} bits. These were the two smallest, so this is the cheapest join.` }
+    : { c: 'bad', t: `Joined ${name(a)} and ${name(b)}: +${sum} bits. The two smallest would add only ${best}. Bigger counts pushed deeper cost more.` })
+  cost += sum
+  forest = forest.filter(t => t !== a && t !== b)
+  forest.push({ id: nid++, w: sum, kids: a.w >= b.w ? [a, b] : [b, a] })
+  picked = []
+  cRender()
+}
+$('cReset').onclick = cInit
+cInit()
+</script>
+</body>
+</html>
