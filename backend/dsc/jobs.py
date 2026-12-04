@@ -24,6 +24,9 @@ Runner = Callable[[dict, Call, object], tuple[object, str]]
 
 # Writing style of everything the learner reads (Settings → Learning): "ste" = Simplified Technical English (about 80 %).
 STYLE = {"writing": "ste"}
+# The prompts that write lesson text the learner reads get the focus rules in every writing style. Graders, judges,
+# planners, research, the extractor and other internal prompts do not.
+FOCUS = ("render", "lesson_step", "apply_feedback", "session_turn")
 
 
 def prompt(name: str, **fields: object) -> str:
@@ -31,6 +34,8 @@ def prompt(name: str, **fields: object) -> str:
     rules = resources.files("dsc").joinpath("prompts/_rules.md").read_text(encoding="utf-8")
     if STYLE["writing"] == "ste":
         rules = rules.rstrip("\n") + "\n" + resources.files("dsc").joinpath("prompts/_ste.md").read_text(encoding="utf-8")
+    if name in FOCUS:
+        rules = rules.rstrip("\n") + "\n" + resources.files("dsc").joinpath("prompts/_focus.md").read_text(encoding="utf-8")
     fields.setdefault("rules", rules)
     if "{widgets}" in text:
         fields.setdefault("widgets", resources.files("dsc").joinpath("prompts/_widgets.md").read_text(encoding="utf-8").strip())

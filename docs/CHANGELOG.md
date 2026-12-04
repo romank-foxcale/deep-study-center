@@ -3,6 +3,15 @@
 The history of Deep Study Center, newest first. The full design and the decisions are in [SPEC.md](SPEC.md); the
 work still open is in [TODO.md](TODO.md).
 
+## Unreleased
+
+- **Focus rules for lessons**: new lesson text says first what you can do after a section, numbers each process,
+  ends with one next action, keeps side topics in an optional "More" part, keeps lists to 5 items and shows progress
+  only from real data. This works in every writing style. Graders, planners and other internal jobs do not use it.
+- **Lesson summary**: each new lesson ends with a summary of 1 to 3 lines on what you learned. A solved first problem
+  in "Teach me X" keeps at most 3 summary lines, and the session's closing summary is 1 to 3 lines. Older lessons
+  show as before.
+
 ## 0.7.0 (2026-11-27): macOS and Linux apps, teach first, the map search, a developer tool, cleanup
 
 - **macOS and Linux apps**: a `.dmg` for Apple Silicon and for Intel Macs, and an `.AppImage` and a `.deb` for Linux,

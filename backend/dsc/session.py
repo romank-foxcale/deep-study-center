@@ -62,7 +62,7 @@ PROBE_SCHEMA = {"type": "object", "required": ["done"], "properties": {
 _PARTS = {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string"}}
 TEACH_SCHEMA = {"type": "object", "required": ["parts", "check"], "properties": {"parts": _PARTS, "check": _MCQ}}
 TRY_SCHEMA = {"type": "object", "required": ["try", "summary", "gap"], "properties": {
-    "try": _MCQ, "summary": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string"}},
+    "try": _MCQ, "summary": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "string"}},
     "gap": TEACH_SCHEMA}}
 REPAIRS_SCHEMA = {"type": "object", "required": ["repairs"], "properties": {"repairs": {"type": "array", "maxItems": 6, "items": {
     "type": "object", "required": ["option", "parts", "check"], "properties": {
@@ -751,7 +751,7 @@ def run_turn(jobs: Jobs, jid: int, d: dict) -> dict:
             if not _mcq_ok(t):
                 raise ValueError("the first problem has no valid answer")
             item = mcq.shuffle({k: t[k] for k in ("prompt", "options", "answer", "explanation")})
-            item["summary"] = [str(x).strip()[:400] for x in out.get("summary") or [] if str(x).strip()][:4]
+            item["summary"] = [str(x).strip()[:400] for x in out.get("summary") or [] if str(x).strip()][:3]
             gap = out.get("gap") or {}
             if parts_of(gap) and _mcq_ok(gap.get("check")):
                 item["gap"] = {"parts": parts_of(gap), "check": {k: gap["check"][k] for k in ("prompt", "options", "answer", "explanation")}}

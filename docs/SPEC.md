@@ -872,6 +872,20 @@ Change log shows text changes only (not graph or question changes).
 - Writing style (Settings → Learning → Writing style, `writing_style`, default "ste"): every job's rules get
   `_ste.md`, so lessons, book summaries and the tutor write in ASD-STE100 Simplified Technical English, about 80 %
   strict. "Free" turns the rule off. It applies to text written from then on.
+- Focus rules (2026-12-04, `_focus.md`): structure for any reader, also readers with attention problems. The prompts
+  that write lesson text (`render`, `lesson_step`, `apply_feedback`, `session_turn`; the list `jobs.FOCUS`) get them
+  in every writing style; graders, judges, planners, research, book cards, the session extractor and the tutor do not.
+  Each teaching section opens with what the learner can do after it and ends with one next action; a process is
+  numbered steps; side topics go to an optional "More" part; a list has at most 5 items; progress ("Step 3 of 5")
+  comes only from data the prompt gives, never an invented time. The rules govern teaching text, not JSON keys,
+  questions or records.
+- Lesson summary: each new lesson ends with a **Summary** of 1 to 3 lines on what the learner learned. A normal or
+  book lesson has it at the end of the card's last section (also when only some sections are written); a step lesson
+  in the last step's body, where the heading is allowed and the summary does not count toward the step's word and
+  sentence limits; a session teaching turn at the end of its last part. Applying feedback keeps or updates it and
+  never edits a section only to add it; the version's `summary` stays the change description. A solved "try" keeps at
+  most 3 summary lines and the session extract's `summary` is 1 to 3 lines; older lessons and 4-line recaps are shown
+  as they are, never rewritten.
 - Lesson progress (2026-11-22): while a lesson is written (book research for its chapter, the render job, or applying
   feedback), `lesson.view` gives `writing`: the steps ("Plan the chapter's lessons from the book", "Plan the lesson for
   you", "Make graphs and questions", "Write the text", "Review and fix"; one step when lessons are written in one
