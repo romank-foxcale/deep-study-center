@@ -21,6 +21,10 @@ work still open is in [TODO.md](TODO.md).
 - **Benchmark**: `python scripts/climb_benchmark.py` compares a batch of questions per rung with prefetching the next
   question for both outcomes, against budgets of 5 s per next question, 10 s per guidance and 120 s per climb.
   `--live` uses your configured routes.
+- **Knowledge profile storage** (SPEC §56, not shown yet): level-climb ladders are saved as fixed versions, what the
+  climb and later checks learn about each idea is kept as dated events, and a profile per idea is replayed from them.
+  An idea's level is read on the ladder asked for, never copied from another one. Ideas you already learned are
+  imported once as known. Reset and Load demo clear this data too.
 
 ## 0.7.0 (2026-11-27): macOS and Linux apps, teach first, the map search, a developer tool, cleanup
 
