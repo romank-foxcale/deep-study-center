@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib import resources
 from typing import Callable
 
-from . import bookstudy, demos, dictation, formula_flow, gaps, links, map_goals, formula_fields, formula_lessons, formulas, lesson_graph, lesson_steps, reasoning, engine, graph, guidelines, library, mcq, practice, progress, providers, runner, session, sources, state, versions, viz, writer
+from . import bookstudy, climb_gen, demos, dictation, formula_flow, gaps, links, map_goals, formula_fields, formula_lessons, formulas, lesson_graph, lesson_steps, reasoning, engine, graph, guidelines, library, mcq, practice, progress, providers, runner, session, sources, state, versions, viz, writer
 from . import feedback as fb
 from .db import DB, dumps, loads, now, workspace
 from .providers import Call, ProviderUnavailable
@@ -811,6 +811,11 @@ HANDLERS: dict[str, tuple[Callable, Callable | None]] = {
     "research_module": (run_research_module, fallback_research_module),
     "fact_check": (run_fact_check, None),
     "grade": (run_grade, fallback_grade),
+    "climb_ladder": (lambda jobs, jid, d: climb_gen.ladder(jobs, jid, d["topic"], d.get("profile", "")), None),
+    "climb_questions": (lambda jobs, jid, d: {"bank": climb_gen.questions(jobs, jid, d["ladder"], d["branch"], d["level"],
+                                                                          d["n"], d.get("exclude"))}, None),
+    "climb_guidance": (lambda jobs, jid, d: climb_gen.guidance(jobs, jid, d["question"], d.get("wrong_choice"),
+                                                               d.get("confidence"), d.get("missing_points")), None),
     "session_sketch": (session.run_sketch, None),
     "session_probe": (session.run_probe, None),
     "session_turn": (session.run_turn, None),

@@ -20,6 +20,7 @@ TABLES = ("goals", "tracks", "modules", "concepts", "cards", "prose", "rendition
 # Routes added after the demo data was exported; ensure_routes() adds them to older workspaces too.
 EXTRA_ROUTES = [
     {"role": "Placement", "description": "Placement quiz for a new goal", "provider": "claude", "model": "sonnet"},
+    {"role": "Climb", "description": "Level climb: the ladder of ideas, its questions and the guidance after a miss", "provider": "claude", "model": "sonnet"},
     {"role": "Reflection", "description": "Weekly reflection over your feedback", "provider": "claude", "model": "opus"},
     {"role": "Card refresh", "description": "Re-check older cards for errors and better sources", "provider": "claude", "model": "opus"},
     {"role": "Feedback", "description": "Sort your feedback and apply it to a lesson", "provider": "claude", "model": "sonnet"},

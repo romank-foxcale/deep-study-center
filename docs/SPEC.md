@@ -1457,3 +1457,39 @@ sequencing (learn an idea once its needed ideas are done). LearnHarness asks a p
 - Teaching no longer waits for placement questions made ahead that are not needed (after "Show my plan now").
 - Measured on a real run ("teach me the softmax function"): the repairs job takes about 26 s after the teaching shows;
   a miss after 30 s of reading got its repair in 2.1 s (was about 16 s).
+
+## 55. Level climb: generation (2026-12-04)
+What it is for: the climb state machine (`climb.py`) moves levels but never chooses questions or calls a model.
+`climb_gen.py` makes what it consumes: the ladder of ideas, the question bank and the guided sub-thread after a miss.
+Not wired into sessions, the API or the page yet.
+
+- **Jobs**: `climb_ladder`, `climb_questions`, `climb_guidance`, each one call on the **Climb** route (same default
+  model as Placement; change it in Settings). Each answer is checked by code; a failing answer is asked again once with
+  its problems, and a second failure fails the job with them.
+- **Ladder** (`ladder(topic, profile_summary)`): ideas from level 1 (the most basic) up to the topic (level T) and one
+  level above (cap = T + 1), in one or more branches. Each rung: id, title, one-line statement, level, branch,
+  prerequisite ids. An idea already in the knowledge graph (`graph.candidates`) keeps its node id; a new idea gets
+  `idea-<slug>`.
+- **Graph reviewer** (`review`): no cycles, every prerequisite exists, levels rise along prerequisite links, every
+  branch has a level-1 idea, nothing above the cap, no duplicate ids or titles. The optional second model pass (missing
+  basic prerequisites) is not built yet.
+- **Questions** (`questions(ladder, branch, level, n, exclude=None)`): `n` multiple-choice bank entries at exactly the
+  requested level, for the branch's highest rung at or below ceil(level): a level between k and k+1 tests the idea at k+1 in an easier form (a lower fraction is easier). `exclude` skips idea ids, such as the branch's
+  `floor_misses`, so another basic idea is asked after a miss at level 1. Each entry has id, branch id, idea id,
+  level, 2 to 5 options, answer index, kind and a one-line explanation; `mcq.shuffle` runs once when stored.
+- **Question rules**, in the prompt and checked by `check_question`: Q1 a kind (meaning, predict, why, compare); Q2 no
+  plug-in of numbers into a given formula (caught when the prompt gives an equation and numbers and every option is a
+  bare number); Q3 no symbols below level 2; Q4 fair options (`mcq.SCHEMA`), no "all/none of the above"; Q5 at most 60
+  words, no "I don't know" option (the page adds it); Q6 the app style rules from `jobs.prompt()`.
+- **Guidance** (`guidance(question, wrong_choice, confidence, missing_points=None)`), depth by the confidence of the
+  miss: Sure or Certain, 1 to 3 steps, the first a counter-case where the wrong belief fails; Coin flip, Fairly sure or
+  not set, 1 to 2 steps; Doubtful, "I think it is wrong" or "I don't know", one hint only. Each step has 2 to 3
+  options, an answer index and a one-line why. For an explain-back miss, each step asks about one of the grader's
+  missing points. No step before the last and no hint contains the original right answer (`check_guidance`).
+- **Benchmark** (`scripts/climb_benchmark.py`): one scripted climb per strategy, (A) a batch of questions per rung
+  made ahead, (B) prefetch of the next question for both outcomes while the learner thinks. It measures the wait for
+  each next question and guidance and the total generation time (every job from enqueue to end, so queue time,
+  retries and discarded prefetch count). Budgets: next question 5 s, guidance 10 s, total 120 s; a failed job or
+  provider fails the strategy, and the exit code is 1 when anything fails. Without `--live` it uses the fake runner
+  and checks the plumbing only; `--live` uses the configured routes and never runs in tests or CI.
+- Tests: `tests/test_climb_generation.py`.
