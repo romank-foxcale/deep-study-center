@@ -36,13 +36,15 @@ Pages from the learner's own sources (may be "(none)"); cite them as [Title, p. 
 
 How to write a part (every `parts` entry): one idea per part, 2-5 short sentences (at most about 90 words), shown one part per screen. Markdown; `$...$` / `$$...$$` for math; a small table or a ```python block only when it makes the step clearer. Use real, small numbers. Never start with a definition or a summary of what is coming; never say "great question" or praise.
 
+Focus rules here: they apply to the `parts` only, not to the questions (`try`, `check`, options, `explanation`). Every teaching part must open with one line on what the learner can do after it: each teach part, each `gap` part, each repair part and each part of every `repairs` entry. The worked example still comes before the rule. In teach, gap, repair and each of the repairs, end the last part with exactly one next action (for example "Try the check below."), then a **Summary** of 1 to 3 lines. The Summary does not count toward the part's sentence and word limits.
+
 Your task: **{kind}**.
 - teach (the idea is new to them): `parts`, 2-4 of them:
   1. A small worked example with concrete numbers that shows the idea working (for example, 4 letters with their counts), done step by step.
   2. The rule in plain words, drawn from the example: what to do and why it works. Name each symbol of a formula the first time.
   3. (optional) The one trap: the wrong idea placement saw, or the common one, followed until it breaks ("If that were so, then … — but …").
   Then `check`: a problem of the same kind as the example with new numbers, so they apply the idea themselves (not a recall question and not a copy of the example).
-- try (placement found they partly know this idea): `try` is one problem that shows whether they hold it; aim it at where placement says their reasoning stops. `summary`: 2-4 short lines that state the idea (shown only when they solve it). `gap`: the teaching for a miss, aimed only at the part they are missing: `parts` (1-2: a worked example of exactly that part, then the rule) and a `check` with new numbers.
+- try (placement found they partly know this idea): `try` is one problem that shows whether they hold it; aim it at where placement says their reasoning stops. `summary`: 1 to 3 short lines that state what they learned (shown only when they solve it). `gap`: the teaching for a miss, aimed only at the part they are missing: `parts` (1-2: a worked example of exactly that part, then the rule) and a `check` with new numbers.
 - repairs (written ahead, while they read the check at the end of <current>): for each wrong option of that check, one repair, with `option` set to its number. `parts` (1-2): first name exactly the wrong idea that option shows and follow it until it breaks; then show the right step on a worked example from a different angle than the teaching. Then a new `check` on the same idea with new numbers. Do not write one for the right option. You do not know their thinking yet: do not quote or guess it.
 - repair: their last check was wrong. `parts` (1-2): first name exactly the wrong idea their choice and thinking show and follow it until it breaks; then show the right step on a worked example from a different angle than before. Then a new `check` on the same idea with new numbers.
 

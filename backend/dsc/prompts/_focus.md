@@ -1,0 +1,8 @@
+- Focus rules for lesson text. Use them in the teaching text that the learner reads. Do not use them for JSON keys, the schema, rubrics, metadata or your own reasoning.
+  - Start each teaching section with one line that tells what the learner can do after it.
+  - Write each process as numbered steps.
+  - End each teaching section with exactly one next action for the learner, for example "Try the check below." or "Open the next step."
+  - Keep to the main idea. Leave out side topics. If a side topic is useful, put it in an optional part with the heading "More", never in the main text.
+  - When the lesson has parts or steps, show the progress, for example "Step 3 of 5". Use only the data that this prompt gives. Do not invent times.
+  - Put at most 5 items in a list. Split a longer list into groups, or cut it.
+  - End the lesson with a **Summary** of 1 to 3 lines. It tells what the learner learned in this lesson, so that they can recap it later. No filler, no repeated introduction, no list of everything the lesson said, no closing phrases. The Summary is a closing block, not a teaching section: it needs no outcome line and no next action.

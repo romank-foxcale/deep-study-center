@@ -39,8 +39,9 @@ What you may change (the fact guard):
 - Interactive graphs are fixed widgets from the card: you cannot change a graph, but you can change the text that introduces and explains it.
 - Python code blocks (```python) are editable and run in the learner's browser (Pyodide: the standard library and NumPy; no PyTorch, files or network), sharing one namespace in lesson order. A block must run as it is; never tell the learner to copy code elsewhere.
 - Return only the sections you changed, each with its complete new text (Markdown, $math$).
+- Learning recap: the last section of the lesson ends with a **Summary** of 1 to 3 lines. When you change that section, keep its Summary, or update it so that it still tells what the learner learned. Do not change a section only to add the focus rules or a Summary.
 
 For each change, return one entry in `changes`: the section id, the feedback ids that caused it, `why` (which part of the feedback it answers, in one sentence), `how` (what you did, in one sentence, e.g. "Replaced the abstract definition with a worked 2D example first"), and `technique` (2-4 words naming the approach, e.g. "worked example first", "code before formula", "cooking analogy").
 In `items`, give every feedback id with the kind you think it is and a short reason.
-In `summary`, say in one sentence what this version changes. In `summary`, `why` and `how`, name sections by their heading, never by their id: the learner reads these.
+In `summary`, say in one sentence what this version changes. The top-level `summary` field is different from the lesson's Summary: it describes the change, not what the learner learned. In `summary`, `why` and `how`, name sections by their heading, never by their id: the learner reads these.
 Return JSON matching the schema.
