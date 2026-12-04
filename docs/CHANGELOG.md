@@ -11,6 +11,16 @@ work still open is in [TODO.md](TODO.md).
 - **Lesson summary**: each new lesson ends with a summary of 1 to 3 lines on what you learned. A solved first problem
   in "Teach me X" keeps at most 3 summary lines, and the session's closing summary is 1 to 3 lines. Older lessons
   show as before.
+- **Level climb, generation** (SPEC §55; nothing changes on the screen yet): three jobs on a new **Climb** route
+  (change its model in Settings) make the ladder of ideas from the most basic one up to one level above the topic, a
+  batch of multiple-choice questions for one rung, and the guided questions or one hint after a miss, with more steps
+  when the wrong answer was sure. Code checks every answer: the ladder (no cycles, missing prerequisites, falling
+  levels, missing level 1, ideas above the cap or duplicates) and each question (a kind, no plug-in calculation, no
+  symbols at beginner levels, fair options, short). A failing answer is asked again once, then the job fails. A
+  question job can skip ideas, so another basic idea is asked after a miss at level 1.
+- **Benchmark**: `python scripts/climb_benchmark.py` compares a batch of questions per rung with prefetching the next
+  question for both outcomes, against budgets of 5 s per next question, 10 s per guidance and 120 s per climb.
+  `--live` uses your configured routes.
 
 ## 0.7.0 (2026-11-27): macOS and Linux apps, teach first, the map search, a developer tool, cleanup
 

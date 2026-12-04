@@ -2,24 +2,8 @@ import pytest
 
 from dsc.db import DB
 from dsc.jobs import Jobs
-from dsc.providers import ProviderUnavailable
 from dsc.seed import seed_demo
-
-
-class FakeRunner:
-    """Stands in for the agent CLIs. `responses[role]` is a value or a callable(call) -> value."""
-
-    def __init__(self):
-        self.calls = []
-        self.responses = {}
-        self.unavailable = False
-
-    def __call__(self, route, call, cwd):
-        self.calls.append((route["role"], call))
-        if self.unavailable:
-            raise ProviderUnavailable("offline (test)")
-        r = self.responses[route["role"]]
-        return (r(call) if callable(r) else r), route["provider"]
+from fake_runner import FakeRunner  # also used by scripts/climb_benchmark.py offline
 
 
 @pytest.fixture(autouse=True)

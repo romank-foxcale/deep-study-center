@@ -444,6 +444,7 @@ RECOMMENDED: dict[str, tuple[str, str, str]] = {
     "Grading": ("claude", "sonnet", "A rubric check: Sonnet is accurate enough and fast."),
     "Code review": ("claude", "sonnet", "Reading short code against tests."),
     "Placement": ("claude", "sonnet", "Short quiz questions over the outline."),
+    "Climb": ("claude", "sonnet", "The ladder, questions and guidance of the level climb: each answer must come fast."),
     "Study plan": ("claude", "opus", "Plans a study session and writes what you learned into your graph: needs judgment."),
     "Study tutor": ("claude", "sonnet", "Each step of a study session must come fast."),
     "Practice": ("claude", "sonnet", "Writes practice problems and reads your thinking: must answer fast."),
