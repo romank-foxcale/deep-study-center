@@ -10,12 +10,13 @@ from __future__ import annotations
 import json
 from importlib import resources
 
-from . import engine
+from . import engine, knowledge
 from .db import DB, dumps, now
 
 TABLES = ("goals", "tracks", "modules", "concepts", "cards", "prose", "renditions", "signals", "evidence",
           "feedback", "notes", "diffs", "chats", "routes", "jobs", "meta", "lesson_versions", "lesson_heads",
-          "lesson_reverts", "guidelines", "lesson_plans", "book_cuts")
+          "lesson_reverts", "guidelines", "lesson_plans", "book_cuts",
+          "knowledge_profile", "knowledge_events", "ladder_rungs", "ladders")  # SPEC §56, children first
 
 # Routes added after the demo data was exported; ensure_routes() adds them to older workspaces too.
 EXTRA_ROUTES = [
@@ -102,6 +103,8 @@ def seed_demo(db: DB) -> None:
     with db.tx():
         for t in TABLES:
             db.conn.execute(f"DELETE FROM {t}")
+        # the legacy import is a migration: a reset workspace must not import its later learning as legacy
+        db.conn.execute("INSERT INTO meta(key, value) VALUES(?, '1')", (knowledge.BACKFILLED,))
         g = d["goal"]
         db.conn.execute("INSERT INTO goals(id, title, why, done, hours, profile, created_at) VALUES(?,?,?,?,?,?,?)",
                         (g["id"], g["title"], g["why"], g["doneLooksLike"], g["hoursPerWeek"],

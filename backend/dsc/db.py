@@ -263,6 +263,35 @@ CREATE TABLE IF NOT EXISTS gaps (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, busy INTEGER NOT NULL DEFAULT 0);
 -- One cell per idea (SPEC §49): the one lesson of an idea that has lessons from several sources.
 CREATE TABLE IF NOT EXISTS cell_homes (node_id TEXT PRIMARY KEY, concept_id TEXT NOT NULL, at TEXT NOT NULL);
+-- What the learner knows per idea (SPEC §56). A ladder version never changes (id from its topic, levels and rung
+-- fingerprint); a rung is a graph node at a level of THIS ladder, with the title and statement it was saved with.
+-- node_id is not a foreign key on nodes: graph cleanup may delete a node, its history stays.
+CREATE TABLE IF NOT EXISTS ladders (
+  id TEXT PRIMARY KEY, topic TEXT NOT NULL, topic_level REAL NOT NULL, cap REAL NOT NULL CHECK (cap = topic_level + 1),
+  created_at TEXT NOT NULL, fingerprint TEXT NOT NULL, UNIQUE (topic, topic_level, cap, fingerprint));
+CREATE TABLE IF NOT EXISTS ladder_rungs (
+  ladder_id TEXT NOT NULL REFERENCES ladders(id), node_id TEXT NOT NULL, level REAL NOT NULL, branch TEXT NOT NULL,
+  prereqs TEXT NOT NULL DEFAULT '[]', title TEXT NOT NULL, statement TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (ladder_id, node_id));
+CREATE INDEX IF NOT EXISTS ladder_rungs_node ON ladder_rungs(node_id);
+-- Append-only: one row per thing learned about an idea; voided by later steps, never edited. level = the idea's level
+-- on ladder_id (both NULL for evidence without a ladder).
+CREATE TABLE IF NOT EXISTS knowledge_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, node_id TEXT NOT NULL, ladder_id TEXT, level REAL,
+  state TEXT NOT NULL CHECK (state IN ('known', 'uncertain', 'gap', 'untested')),
+  gap_depth TEXT CHECK (gap_depth IN ('deep', 'medium', 'small')),
+  confidence REAL CHECK (confidence BETWEEN 0 AND 1),
+  source TEXT NOT NULL CHECK (source IN ('climb', 'lesson_check', 'explain_back', 'practice', 'legacy')),
+  source_ref TEXT NOT NULL DEFAULT '', voided INTEGER NOT NULL DEFAULT 0 CHECK (voided IN (0, 1)),
+  CHECK ((state = 'gap') = (gap_depth IS NOT NULL)), CHECK ((ladder_id IS NULL) = (level IS NULL)),
+  CHECK (source != 'climb' OR ladder_id IS NOT NULL),
+  CHECK (source != 'legacy' OR (state = 'known' AND ladder_id IS NULL)),
+  FOREIGN KEY (ladder_id, node_id) REFERENCES ladder_rungs(ladder_id, node_id));
+CREATE INDEX IF NOT EXISTS knowledge_events_node ON knowledge_events(node_id, ts);
+-- Replayed from the non-voided events (knowledge.rebuild); fingerprint = the events it was built from.
+CREATE TABLE IF NOT EXISTS knowledge_profile (
+  node_id TEXT PRIMARY KEY, state TEXT NOT NULL, gap_depth TEXT, best_level REAL, best_ladder_id TEXT,
+  supported_at TEXT NOT NULL, source TEXT NOT NULL, confidence REAL, fingerprint TEXT NOT NULL);
 -- Step lessons (SPEC §43): the learner's prediction before a step (not graded evidence: guessing is the point).
 CREATE TABLE IF NOT EXISTS step_predictions (
   id INTEGER PRIMARY KEY AUTOINCREMENT, concept_id TEXT NOT NULL, section_id TEXT NOT NULL, choice INTEGER NOT NULL,
@@ -367,6 +396,11 @@ class DB:
             cols = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})").fetchall()}
             if column not in cols:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        from . import knowledge  # once: what the app already counts as learned becomes known evidence (SPEC §56)
+        if self.meta(knowledge.BACKFILLED) is None:
+            with self.tx():
+                knowledge.backfill_legacy(self)
+                self.set_meta(knowledge.BACKFILLED, "1")
 
     def q(self, sql: str, args: tuple | list = ()) -> list[dict]:
         with self.lock:

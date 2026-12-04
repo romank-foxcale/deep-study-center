@@ -1493,3 +1493,40 @@ Not wired into sessions, the API or the page yet.
   provider fails the strategy, and the exit code is 1 when anything fails. Without `--live` it uses the fake runner
   and checks the plumbing only; `--live` uses the configured routes and never runs in tests or CI.
 - Tests: `tests/test_climb_generation.py`.
+
+## 56. The knowledge profile: ladders and what the climb learns (2026-12-04)
+What it is for: the level climb (`climb.py`) learns per idea what the learner knows. Later steps start the climb from
+it, write lessons from it and show a progress log. This step only stores it (`knowledge.py`); nothing in sessions, the
+API or the UI uses it yet. No model calls.
+
+- **Ladders** (`save_ladder`): a ladder `{topic, topic_level, cap, rungs}` is validated (ids, no duplicate rung, title,
+  statement, a finite level in [1, cap], branch, prerequisites on the same ladder) and saved as an immutable version.
+  Its rungs are made canonical (sorted, prerequisites as a sorted set, 3 and 3.0 the same, no rounding) and hashed
+  (SHA-256); the id comes from topic, topic level, cap and that fingerprint. The same ladder again returns its id; any
+  change makes a new version, and old versions keep their rung titles and statements. A rung is a graph node: an
+  existing node is reused unchanged; a new idea gets a node with origin "climb". **The level belongs to the ladder**:
+  the same idea can be at 3 on one ladder and 5 on another.
+- **Events** (`knowledge_events`, append-only): one row per thing learned about an idea: state known | uncertain |
+  gap (with depth deep | medium | small) | untested, source climb | lesson_check | explain_back | practice | legacy,
+  the source ref, a confidence, and a ladder with the idea's level there (both empty without a ladder). Step 4 voids
+  rows; nothing edits them. The database rejects other states, sources and combinations.
+- **Recording**: `record_climb` writes one event per idea the climb tested, at the rung's level (never the level of the
+  easier question it was asked with). Untested ideas, an unanswered question, branch levels and stop reasons
+  (exhausted, question limit, Noob) write nothing, so a partial climb never invents a gap or Noob. Guidance after a
+  miss only sets the gap's depth. The whole state is checked before anything is written. The same source ref again
+  returns the first events. `record` is for other sources; `independent=False` (a guided retry, a hint, feedback)
+  writes nothing.
+- **The profile** (`knowledge_profile`) is replayed per node from its non-voided events, oldest first (UTC time, then
+  id). The newest event wins, except: a gap stays until a newer known from climb, lesson check, explain-back or
+  practice (legacy, uncertain or untested never clear it); uncertain only replaces untested. The supporting date,
+  source and confidence are those of the event that set the state (the 60-day refresher of step 4 reads the date).
+  The best known level is kept with the ladder it was reached on. `rebuild` rewrites only rows whose events'
+  fingerprint changed (an idea from Understand-Anything, written natively); a full rebuild equals the incremental
+  rows. `history` lists every event of an idea, voided ones too: charts come from these dated events.
+- **Levels** (`level_on(ladder)`): per branch, the highest level, on that ladder, of an idea known now. A number from
+  another ladder is never used.
+- **Legacy**: when the tables are first made, every idea `graph.states` counts as learned gets one known event with
+  source "legacy", no ladder, level or confidence, dated by its newest passing non-voided evidence (also a shared
+  concept's, and a step's learned lesson's). No gaps or levels from old data; old lessons, probe results and
+  placement answers stay as they are. A meta marker makes it run once; Reset and Load demo (`seed_demo`) clear the
+  four tables and keep the marker, so later learning is never imported as legacy.
