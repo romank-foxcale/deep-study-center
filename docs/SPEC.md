@@ -1508,8 +1508,9 @@ API or the UI uses it yet. No model calls.
   the same idea can be at 3 on one ladder and 5 on another.
 - **Events** (`knowledge_events`, append-only): one row per thing learned about an idea: state known | uncertain |
   gap (with depth deep | medium | small) | untested, source climb | lesson_check | explain_back | practice | legacy,
-  the source ref, a confidence, and a ladder with the idea's level there (both empty without a ladder). Step 4 voids
-  rows; nothing edits them. The database rejects other states, sources and combinations.
+  the source ref, an optional parent ref (the record that owns the event), a confidence, and a ladder with the idea's
+  level there (both empty without a ladder). Rows are only voided (`voided = 1`, see Provenance); nothing edits or
+  deletes them. The database rejects other states, sources and combinations.
 - **Recording**: `record_climb` writes one event per idea the climb tested, at the rung's level (never the level of the
   easier question it was asked with). Untested ideas, an unanswered question, branch levels and stop reasons
   (exhausted, question limit, Noob) write nothing, so a partial climb never invents a gap or Noob. Guidance after a
@@ -1519,7 +1520,7 @@ API or the UI uses it yet. No model calls.
 - **The profile** (`knowledge_profile`) is replayed per node from its non-voided events, oldest first (UTC time, then
   id). The newest event wins, except: a gap stays until a newer known from climb, lesson check, explain-back or
   practice (legacy, uncertain or untested never clear it); uncertain only replaces untested. The supporting date,
-  source and confidence are those of the event that set the state (the 60-day refresher of step 4 reads the date).
+  source and confidence are those of the event that set the state (the 60-day refresher reads the date).
   The best known level is kept with the ladder it was reached on. `rebuild` rewrites only rows whose events'
   fingerprint changed (an idea from Understand-Anything, written natively); a full rebuild equals the incremental
   rows. `history` lists every event of an idea, voided ones too: charts come from these dated events.
@@ -1529,4 +1530,33 @@ API or the UI uses it yet. No model calls.
   source "legacy", no ladder, level or confidence, dated by its newest passing non-voided evidence (also a shared
   concept's, and a step's learned lesson's). No gaps or levels from old data; old lessons, probe results and
   placement answers stay as they are. A meta marker makes it run once; Reset and Load demo (`seed_demo`) clear the
-  four tables and keep the marker, so later learning is never imported as legacy.
+  four tables and keep the marker, so later learning is never imported as legacy. The Reset action uses the same path.
+- **Provenance** (undo and delete): the source ref names the evidence behind an event; the optional parent ref names
+  the record that owns it. Canonical refs: `answer:<evidence id>`, `grading:<gradings id>`,
+  `session_answer:<session item id>`, `session:<id>`, `bookstudy:<id>`, `goal:<id>`, `lesson:<concept id>`,
+  `climb:<unique id>` and `legacy:<node id>`; older opaque refs stay valid. `void(refs)` voids every active event whose
+  source ref or parent ref equals one of the refs (exact match, never a pattern), rebuilds the affected profile rows
+  and returns their node ids. It runs inside the caller's transaction, so the delete and the voiding commit or roll
+  back together.
+  - **Undo** (`undo_answer`): voids `answer:<id>` of the undone answer and `grading:<id>` of its newest grading. The
+    profile returns to the state before the answer; other ideas do not change.
+  - **Session delete**: voids `session:<id>`, its `session_answer:` refs and the `answer:`/`grading:` refs of its
+    answers (items named `<session id>-<item id>`, matched exactly).
+  - **Book delete**: voids `bookstudy:<id>` and the refs of every linked study session, then deletes the hidden goal
+    (version 2). The linked sessions stay as records with their evidence; only their knowledge events are voided.
+  - **Goal delete** (`seed.delete_goal`, also used by the delete action and by book delete): voids `goal:<id>`,
+    `lesson:<concept>` for its lessons, `bookstudy:` refs of its books and the `answer:`/`grading:` refs of its
+    lessons' evidence. Legacy knowledge has no owner, so the goal's ideas, its lessons' step ideas and the ideas its
+    checks map to are checked after the delete: an active `legacy:<node>` event is voided when `graph.states` no
+    longer counts that idea as learned. Legacy knowledge that other goals or the idea's own evidence still support
+    stays.
+- **Start levels** (`start_levels(ladder, today)`, for `climb.start`): per branch, the highest level on this ladder of
+  an idea known now (`level_on`); a level from another ladder is never used. Its supporting date is the newest
+  `supported_at` among the known ideas at that level on the branch. When that date is strictly more than 60 calendar
+  days (UTC) before `today` (default: today in UTC), the start is one level lower (the refresher); at exactly 60 days
+  there is no drop. Never below 1; fractions stay (3.5 becomes 2.5). A branch with nothing known, and every branch of a
+  new learner, starts at 1. Hints, guided retries and lesson feedback write no events, so they never refresh the date.
+- **Timeline** (`timeline(ladder)`, for the level chart): per branch of the ladder, the points `(event time, rung
+  level)` of the non-voided climb and lesson-check events recorded on this ladder, oldest first (UTC time, then id).
+  It reads the events, never the profile. Events on other ladders and voided events do not appear; a branch without
+  points has an empty list.

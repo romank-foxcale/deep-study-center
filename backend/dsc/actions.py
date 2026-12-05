@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from . import bookstudy, dictation, engine, guidelines, lesson, practice, progress, reasoning, remedial, session, sources, state, versions, writer
+from . import bookstudy, dictation, engine, graph, guidelines, knowledge, lesson, practice, progress, reasoning, remedial, session, sources, state, versions, writer
 from . import feedback as fb
 from .db import DB, dumps, loads, now
 from .jobs import Jobs
@@ -949,12 +949,15 @@ def undo_answer(db: DB, jobs: Jobs, a: dict) -> None:
     """Undo the latest answer to an item (mis-click, or a grade you disagree with): void its evidence,
     so the item can be answered again. Mastery is recomputed from what remains."""
     cid, item_id = a["conceptId"], a["itemId"]
-    row = db.one("""SELECT id FROM evidence WHERE concept_id=? AND item_id=? AND kind='practice' AND voided=0
-                    ORDER BY id DESC LIMIT 1""", (cid, item_id))
-    if not row:
-        raise ActionError("nothing to undo")
-    db.x("UPDATE evidence SET voided=1 WHERE id=?", (row["id"],))
-    db.x("UPDATE gradings SET status='voided' WHERE id = (SELECT MAX(id) FROM gradings WHERE concept_id=? AND item_id=?)", (cid, item_id))
+    with graph._writing(db):
+        row = db.one("""SELECT id FROM evidence WHERE concept_id=? AND item_id=? AND kind='practice' AND voided=0
+                        ORDER BY id DESC LIMIT 1""", (cid, item_id))
+        if not row:
+            raise ActionError("nothing to undo")
+        gid = db.one("SELECT MAX(id) AS id FROM gradings WHERE concept_id=? AND item_id=?", (cid, item_id))["id"]
+        db.conn.execute("UPDATE evidence SET voided=1 WHERE id=?", (row["id"],))
+        db.conn.execute("UPDATE gradings SET status='voided' WHERE id=?", (gid,))
+        knowledge.void(db, [f"answer:{row['id']}"] + ([f"grading:{gid}"] if gid is not None else []))
 
 
 def load_demo(db: DB, jobs: Jobs, a: dict) -> None:

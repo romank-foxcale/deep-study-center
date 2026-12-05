@@ -25,6 +25,11 @@ work still open is in [TODO.md](TODO.md).
   climb and later checks learn about each idea is kept as dated events, and a profile per idea is replayed from them.
   An idea's level is read on the ladder asked for, never copied from another one. Ideas you already learned are
   imported once as known. Reset and Load demo clear this data too.
+- **Knowledge profile follows undo and delete** (SPEC §56, not shown yet): when you undo an answer or delete a session,
+  book or goal, the knowledge it gave is voided and the profile is replayed without it, in the same step as the delete.
+  The history keeps the voided events. Imported knowledge goes with the last goal that supported it. A climb starts at
+  the highest level you know on that ladder, one level lower when that knowledge is more than 60 days old (never
+  below 1). Each ladder has a dated level timeline for the coming level chart.
 
 ## 0.7.0 (2026-11-27): macOS and Linux apps, teach first, the map search, a developer tool, cleanup
 

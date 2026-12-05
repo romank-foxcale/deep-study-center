@@ -2,11 +2,12 @@
 
 import copy
 import sqlite3
+from datetime import date
 
 import pytest
 
-from dsc import climb, graph, knowledge, providers
-from dsc.db import DB
+from dsc import actions, bookstudy, climb, graph, knowledge, providers, seed, session
+from dsc.db import DB, dumps
 from dsc.seed import seed_demo
 
 TRUSTED = {"correct": True, "confidence": 0.9}
@@ -663,4 +664,474 @@ def test_knowledge_makes_no_model_calls(db, monkeypatch):
     knowledge.rebuild(db)
     assert knowledge.level_on(db, lid) == {"alg": 1.0, "geo": 2.0}
     assert knowledge.history(db, "n-vec")[0]["state"] == "known"
+    assert knowledge.start_levels(db, lid) == {"alg": 1.0, "geo": 2.0}
+    assert knowledge.timeline(db, lid)["geo"] == []
+    assert knowledge.void(db, ["p-1"]) == ["idea-grid"]
     assert count(db, "jobs") == 0
+
+
+def test_undo_and_deletion_make_no_model_calls(demo, monkeypatch):
+    def no_model(*_a, **_k):
+        raise AssertionError("a model was called")
+    monkeypatch.setattr(providers, "run_with_fallback", no_model)
+    world(demo)
+    eid = evidence(demo, "c-lincomb", "q-reach", 1)
+    actions.undo_answer(demo, None, {"conceptId": "c-lincomb", "itemId": "q-reach"})
+    session.delete(demo, "s_a")
+    bookstudy.delete(demo, "bk_1")
+    actions.delete_goal(demo, None, {"id": "g-ai"})
+    assert demo.one("SELECT voided FROM evidence WHERE id=?", (eid,)) is None  # the goal took it
+    assert count(demo, "jobs") == 0
+
+
+# ---------------------------------------------------------------- provenance (undo, delete)
+
+def T(day):
+    return f"2026-01-{day:02}T10:00:00+00:00"
+
+
+@pytest.fixture
+def demo(tmp_path, monkeypatch):
+    monkeypatch.setenv("DSC_WORKSPACE", str(tmp_path))  # actions.delete_goal writes a backup there
+    d = DB(tmp_path / "study.db")
+    seed_demo(d)
+    graph.sync(d)
+    return d
+
+
+def node(db, nid):
+    db.x("INSERT INTO nodes(id, title, created_at, origin) VALUES(?, ?, ?, 'session')", (nid, nid, T(1)))
+
+
+def ev(db, nid, state, source, ref, day, **kw):
+    if state == "gap":
+        kw.setdefault("gap_depth", "small")
+    return knowledge.record(db, nid, state, source, ref, ts=T(day), **kw)
+
+
+def evidence(db, cid, item, day=1):
+    return db.x("INSERT INTO evidence(ts, concept_id, item_id, kind, correct) VALUES(?,?,?,'practice',1)", (T(day), cid, item))
+
+
+def grading(db, cid, item):
+    return db.x("INSERT INTO gradings(ts, concept_id, item_id, answer, status, score) VALUES(?,?,?,'x','graded',0.9)",
+                (T(1), cid, item))
+
+
+def session_answer(db, sid, nid, book_part=None):
+    if not db.one("SELECT 1 FROM sessions WHERE id=?", (sid,)):
+        db.x("""INSERT INTO sessions(id, topic, title, status, created_at, updated_at, book_part)
+                VALUES(?, 'T', 'T', 'done', ?, ?, ?)""", (sid, T(1), T(1), book_part))
+        db.x("INSERT INTO session_nodes(session_id, node_id, created) VALUES(?, ?, 0)", (sid, nid))
+    item = db.x("INSERT INTO session_items(session_id, idea_key, phase, item, created_at) VALUES(?, 'k', 'check', '{}', ?)",
+                (sid, T(1)))
+    return item, evidence(db, nid, f"{sid}-{item}")
+
+
+def world(db, book_version=2):
+    """Three owners with disjoint ideas: session s_a (n-s*), the demo goal g-ai (c-*, n-g*), book bk_1 (n-b*, c-bk)."""
+    for n in ("n-sa", "n-sb", "n-sc", "n-gs", "n-gf", "n-ba", "n-bb", "n-bc", "n-bd"):
+        node(db, n)
+    # session s_a: an id SQL LIKE misreads; "sXa" matches the pattern "s_a-%" but is another session
+    item, e = session_answer(db, "s_a", "n-sa")
+    _, e2 = session_answer(db, "sXa", "n-sb")
+    g = grading(db, "n-sa", f"s_a-{item}")
+    ev(db, "n-sa", "known", "practice", "p-sa", 1, confidence=0.5)
+    ev(db, "n-sa", "gap", "lesson_check", f"answer:{e}", 2)
+    ev(db, "n-sa", "known", "explain_back", f"grading:{g}", 3)
+    ev(db, "n-sb", "known", "practice", f"answer:{e2}", 4)
+    ev(db, "n-sb", "gap", "practice", f"session_answer:{item}", 5)
+    ev(db, "n-sc", "known", "practice", "climb:s", 6, parent_ref="session:s_a")
+    # the demo goal g-ai
+    e3 = evidence(db, "c-vectors", "q-ops")
+    g3 = grading(db, "c-vectors", "e-ops")
+    ev(db, "c-vectors", "known", "lesson_check", f"answer:{e3}", 2)
+    ev(db, "n-gs", "known", "practice", "p-gs", 1)
+    ev(db, "n-gs", "gap", "explain_back", f"grading:{g3}", 2)
+    ev(db, "c-span", "known", "lesson_check", "lesson:c-span", 3)
+    ev(db, "n-gf", "known", "practice", "climb:g", 4, parent_ref="goal:g-ai")
+    # book bk_1 (version 2: lessons in a hidden goal; both versions can link study sessions)
+    gid = None
+    if book_version == 2:
+        gid = "g-bk"
+        db.x("INSERT INTO goals(id, title, created_at, kind) VALUES('g-bk', 'Book', ?, 'bookstudy')", (T(1),))
+        db.x("INSERT INTO tracks(id, goal_id, ord, title) VALUES('t-bk', 'g-bk', 0, 'T')")
+        db.x("INSERT INTO modules(id, track_id, ord, title) VALUES('m-bk', 't-bk', 0, 'M')")
+        db.x("INSERT INTO concepts(id, module_id, ord, title, objective) VALUES('c-bk', 'm-bk', 0, 'Bk', 'An idea.')")
+        graph.sync(db)
+        ev(db, "c-bk", "known", "lesson_check", "lesson:c-bk", 1)
+    db.x("""INSERT INTO books(id, source_id, title, status, created_at, updated_at, goal_id, version)
+            VALUES('bk_1', 'src-1', 'B', 'ready', ?, ?, ?, ?)""", (T(1), T(1), gid, book_version))
+    part = "INSERT INTO book_parts(book_id, ord, chapter, chapter_title, title, page_from, page_to, session_id) VALUES('bk_1', ?, 1, 'C', 'P', 1, 2, ?)"
+    db.x(part, (0, "s-b1"))
+    p2 = db.x(part, (1, None))
+    item, e = session_answer(db, "s-b1", "n-ba")
+    item2, _ = session_answer(db, "s-b2", "n-ba", book_part=p2)
+    g = grading(db, "n-ba", f"s-b1-{item}")
+    _, e4 = session_answer(db, "s-free", "n-bd")
+    ev(db, "n-ba", "known", "practice", "p-ba", 1)
+    ev(db, "n-ba", "gap", "lesson_check", f"answer:{e}", 2)
+    ev(db, "n-bb", "known", "explain_back", f"grading:{g}", 3)
+    ev(db, "n-bb", "gap", "practice", f"session_answer:{item2}", 4)
+    ev(db, "n-bc", "known", "practice", "bookstudy:bk_1", 5)
+    ev(db, "n-bd", "known", "practice", f"answer:{e4}", 6)
+
+
+def raw(db):
+    """The stored profile (not refreshed): node -> (state, supported_at, source)."""
+    return {r["node_id"]: (r["state"], r["supported_at"], r["source"]) for r in db.q("SELECT * FROM knowledge_profile")}
+
+
+def same_as_full_rebuild(db):
+    stored = db.q("SELECT * FROM knowledge_profile ORDER BY node_id")
+    db.x("DELETE FROM knowledge_profile")
+    knowledge.rebuild(db)
+    return db.q("SELECT * FROM knowledge_profile ORDER BY node_id") == stored
+
+
+def test_void_matches_exact_and_parent_refs_never_a_pattern(db):
+    node(db, "n-b")
+    ev(db, "n-vec", "known", "practice", "climb:a%b", 1)
+    ev(db, "n-vec", "gap", "practice", "climb:a_b", 2)
+    ev(db, "n-b", "known", "practice", "climb:aXb", 3, parent_ref="goal:g_1")
+    ev(db, "n-b", "gap", "practice", "climb:z", 4, parent_ref="goal:gX1")
+    assert knowledge.void(db, ["climb:a_b"]) == ["n-vec"]
+    assert raw(db)["n-vec"] == ("known", T(1), "practice")
+    assert knowledge.void(db, ["goal:g_1", "goal:g_1", "absent:1"]) == ["n-b"]
+    assert raw(db)["n-b"] == ("gap", T(4), "practice")
+    assert [e["voided"] for e in db.q("SELECT voided FROM knowledge_events ORDER BY id")] == [0, 1, 1, 0]
+    changes = db.conn.total_changes
+    assert knowledge.void(db, ["climb:a_b", "goal:g_1"]) == [] and knowledge.void(db, []) == []
+    assert db.conn.total_changes == changes
+
+
+@pytest.mark.parametrize("parent", ["", "goal", "goal:", "nope:1", 5])
+def test_invalid_parent_refs_are_rejected_without_writes(db, parent):
+    with pytest.raises(ValueError):
+        knowledge.record(db, "n-vec", "known", "practice", "p-1", parent_ref=parent)
+    assert count(db, "knowledge_events") == 0
+
+
+def test_a_climb_with_an_owner_is_voided_with_its_owner(db):
+    lid = knowledge.save_ladder(db, ladder())
+    st = run(climb.start(4, {"alg": 1, "geo": 2}), climb_bank(), *ask("alg", "q-vec", TRUSTED))
+    out = knowledge.record_climb(db, lid, st, "climb:1", parent_ref="goal:g-1")
+    assert [(e["node_id"], e["source_ref"], e["parent_ref"]) for e in out] == [("n-vec", "climb:1", "goal:g-1")]
+    assert knowledge.record_climb(db, lid, st, "climb:1", parent_ref="goal:g-1") == out
+    assert knowledge.void(db, ["goal:g-1"]) == ["n-vec"]
+    assert prof(db, "n-vec") is None and count(db, "knowledge_events") == 1
+
+
+def test_the_parent_ref_is_part_of_the_profile_fingerprint(db):
+    ev(db, "n-vec", "known", "practice", "climb:1", 1)
+    before = db.one("SELECT fingerprint FROM knowledge_profile")["fingerprint"]
+    db.x("UPDATE knowledge_events SET parent_ref='goal:g-1'")
+    knowledge.rebuild(db)
+    assert db.one("SELECT fingerprint FROM knowledge_profile")["fingerprint"] != before
+
+
+def test_undo_voids_the_answer_and_its_grading_and_restores_the_profile(demo):
+    e1 = evidence(demo, "c-vectors", "e-ops", 1)
+    ev(demo, "c-vectors", "known", "practice", f"answer:{e1}", 1, confidence=0.8)
+    e2 = evidence(demo, "c-vectors", "e-ops", 2)
+    g = grading(demo, "c-vectors", "e-ops")
+    ev(demo, "c-vectors", "gap", "lesson_check", f"answer:{e2}", 2)
+    ev(demo, "c-vectors", "known", "explain_back", f"grading:{g}", 3)
+    ev(demo, "c-span", "known", "practice", "answer:999", 4)
+    span = demo.one("SELECT * FROM knowledge_profile WHERE node_id='c-span'")
+    actions.undo_answer(demo, None, {"conceptId": "c-vectors", "itemId": "e-ops"})
+    assert raw(demo)["c-vectors"] == ("known", T(1), "practice")
+    assert demo.one("SELECT confidence FROM knowledge_profile WHERE node_id='c-vectors'")["confidence"] == 0.8
+    assert demo.one("SELECT * FROM knowledge_profile WHERE node_id='c-span'") == span
+    assert [e["voided"] for e in demo.q("SELECT voided FROM knowledge_events ORDER BY id")] == [0, 1, 1, 0]
+    assert [e["voided"] for e in demo.q("SELECT voided FROM evidence ORDER BY id")] == [0, 1]
+    assert same_as_full_rebuild(demo)
+
+
+SESSION_NODES, GOAL_NODES, BOOK_NODES = ("n-sa", "n-sb", "n-sc"), ("c-vectors", "c-span", "n-gs", "n-gf"), \
+    ("n-ba", "n-bb", "n-bc", "n-bd", "c-bk")
+
+
+def others(db, mine):
+    """The stored profile rows of every idea outside ``mine``."""
+    return {r["node_id"]: r for r in db.q("SELECT * FROM knowledge_profile") if r["node_id"] not in mine}
+
+
+def test_deleting_a_session_voids_only_its_events(demo):
+    world(demo)
+    rest, events = others(demo, SESSION_NODES), count(demo, "knowledge_events")
+    session.delete(demo, "s_a")
+    mine = {k: v for k, v in raw(demo).items() if k in SESSION_NODES}
+    assert mine == {"n-sa": ("known", T(1), "practice"), "n-sb": ("known", T(4), "practice")}
+    assert others(demo, SESSION_NODES) == rest
+    assert count(demo, "knowledge_events") == events
+    assert demo.one("SELECT COUNT(*) AS n FROM evidence WHERE item_id LIKE 'sXa-%'")["n"] == 1  # the other session's
+    assert not demo.one("SELECT 1 FROM evidence WHERE item_id LIKE 's\\_a-%' ESCAPE '\\'")
+    assert same_as_full_rebuild(demo)
+
+
+@pytest.mark.parametrize("delete", [lambda d: seed.delete_goal(d, "g-ai"),
+                                    lambda d: actions.delete_goal(d, None, {"id": "g-ai"})])
+def test_deleting_a_goal_voids_only_its_events(demo, delete):
+    world(demo)
+    rest, events = others(demo, GOAL_NODES), count(demo, "knowledge_events")
+    delete(demo)
+    assert {k: v for k, v in raw(demo).items() if k in GOAL_NODES} == {"n-gs": ("known", T(1), "practice")}
+    assert others(demo, GOAL_NODES) == rest
+    assert count(demo, "knowledge_events") == events
+    assert not demo.one("SELECT 1 FROM goals WHERE id='g-ai'")
+    assert same_as_full_rebuild(demo)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_deleting_a_book_voids_its_events_and_keeps_its_sessions(demo, version):
+    world(demo, book_version=version)
+    rest, events = others(demo, BOOK_NODES), count(demo, "knowledge_events")
+    kept = {t: demo.q(f"SELECT * FROM {t} WHERE {c} IN ('s-b1', 's-b2') ORDER BY 1")
+            for t, c in (("sessions", "id"), ("session_items", "session_id"), ("session_nodes", "session_id"))}
+    kept_evidence = demo.q("SELECT * FROM evidence WHERE item_id LIKE 's-b%' ORDER BY id")
+    bookstudy.delete(demo, "bk_1")
+    mine = {k: v for k, v in raw(demo).items() if k in BOOK_NODES}
+    assert mine == {"n-ba": ("known", T(1), "practice"), "n-bd": ("known", T(6), "practice")}
+    assert others(demo, BOOK_NODES) == rest
+    assert count(demo, "knowledge_events") == events
+    for t, c in (("sessions", "id"), ("session_items", "session_id"), ("session_nodes", "session_id")):
+        assert demo.q(f"SELECT * FROM {t} WHERE {c} IN ('s-b1', 's-b2') ORDER BY 1") == kept[t]
+    assert len(kept["sessions"]) == 2 and len(kept_evidence) == 2
+    assert demo.q("SELECT * FROM evidence WHERE item_id LIKE 's-b%' ORDER BY id") == kept_evidence
+    assert not demo.one("SELECT 1 FROM books") and not demo.one("SELECT 1 FROM goals WHERE id='g-bk'")
+    assert same_as_full_rebuild(demo)
+
+
+SNAPSHOT = ("knowledge_events", "knowledge_profile", "sessions", "session_items", "session_nodes", "evidence", "gradings",
+            "goals", "concepts", "books", "book_parts", "nodes", "meta")
+
+
+def snap(db):
+    return {t: db.q(f"SELECT * FROM {t} ORDER BY rowid") for t in SNAPSHOT}
+
+
+@pytest.mark.parametrize("table,delete", [
+    ("sessions", lambda d: session.delete(d, "s_a")),
+    ("goals", lambda d: seed.delete_goal(d, "g-ai")),
+    ("goals", lambda d: bookstudy.delete(d, "bk_1")),   # the hidden goal, after the book's events were voided
+    ("books", lambda d: bookstudy.delete(d, "bk_1"))])  # the book cleanup, after its hidden goal went
+def test_a_failure_inside_a_delete_changes_nothing(demo, table, delete):
+    world(demo)
+    before = snap(demo)
+    demo.x(f"CREATE TRIGGER boom BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'boom'); END")
+    with pytest.raises(sqlite3.DatabaseError):
+        delete(demo)
+    assert snap(demo) == before
+
+
+def legacy_world(db, elsewhere):
+    """Goal g-1 is the only support of c-a, lesson c-l, its inherited step pn-c-l-k0 and n-link (the idea c-l's checks
+    map to). The shared idea n-shared keeps support elsewhere: a lesson of goal g-2, or its own evidence."""
+    for gid in ("g-1", "g-2"):
+        db.x("INSERT INTO goals(id, title, created_at) VALUES(?, ?, ?)", (gid, gid, T(1)))
+        db.x("INSERT INTO tracks(id, goal_id, ord, title) VALUES(?, ?, 0, 'T')", (f"t-{gid}", gid))
+        db.x("INSERT INTO modules(id, track_id, ord, title) VALUES(?, ?, 0, 'M')", (f"m-{gid[-1]}", f"t-{gid}"))
+    node(db, "n-shared")
+    node(db, "n-link")
+    concept(db, "c-a")
+    learned(db, "c-a")
+    concept(db, "c-s1")
+    graph.attach(db, "c-s1", "n-shared")
+    learned(db, "c-s1")
+    if elsewhere == "goal":
+        db.x("INSERT INTO concepts(id, module_id, ord, title, objective) VALUES('c-s2', 'm-2', 0, 'S2', 'An idea.')")
+        graph.attach(db, "c-s2", "n-shared")
+        learned(db, "c-s2", day=20)
+    else:
+        for i in range(4):
+            answer(db, "n-shared", f"d{i}", f"2026-02-{i + 1:02}T10:00:00+00:00")
+    concept(db, "c-l")
+    db.x("INSERT INTO cards(concept_id, version, body, fact_check, checked_at) VALUES('c-l', 1, ?, '', ?)",
+         (dumps({"sections": [{"id": f"s-{i}", "check": {"id": f"q{i}"}} for i in range(4)]}), T(1)))
+    db.x("INSERT INTO nodes(id, title, created_at, origin, kind) VALUES('pn-c-l-k0', 'Step', ?, 'plan', 'step')", (T(1),))
+    db.x("INSERT INTO plan_nodes(concept_id, node_key, node_id, section_id, ord) VALUES('c-l', 'k0', 'pn-c-l-k0', 's-x', 0)")
+    for i in range(4):  # a step the plan linked to n-link: each check counts on n-link
+        db.x("INSERT INTO plan_nodes(concept_id, node_key, node_id, section_id, ord, own) VALUES('c-l', ?, 'n-link', ?, ?, 0)",
+             (f"m{i}", f"s-{i}", i + 1))
+    learned(db, "c-l", day=10)
+    knowledge.backfill_legacy(db)
+    assert set(legacy(db)) == {"c-a", "n-shared", "c-l", "pn-c-l-k0", "n-link"}
+
+
+@pytest.mark.parametrize("elsewhere", ["goal", "direct"])
+def test_goal_deletion_voids_unsupported_legacy_knowledge(db, elsewhere):
+    legacy_world(db, elsewhere)
+    seed.delete_goal(db, "g-1")
+    assert {e["node_id"]: e["voided"] for e in db.q("SELECT * FROM knowledge_events WHERE source='legacy'")} == {
+        "c-a": 1, "c-l": 1, "pn-c-l-k0": 1, "n-link": 1, "n-shared": 0}
+    assert set(raw(db)) == {"n-shared"}
+    assert same_as_full_rebuild(db)
+
+
+@pytest.mark.parametrize("passing,voided,kept", [(4, 0, True), (3, 0, False), (0, 4, False)])
+def test_goal_deletion_preserves_independently_supported_legacy_step(db, passing, voided, kept):
+    """A mapped step of lesson c-l (goal g-1) has practice answers on its own node. Deleting the goal removes the
+    step's node (graph sync); four passing answers still make it learned, three or voided ones do not."""
+    db.x("INSERT INTO goals(id, title, created_at) VALUES('g-1', 'g-1', ?)", (T(1),))
+    db.x("INSERT INTO tracks(id, goal_id, ord, title) VALUES('t-g-1', 'g-1', 0, 'T')")
+    db.x("INSERT INTO modules(id, track_id, ord, title) VALUES('m-1', 't-g-1', 0, 'M')")
+    concept(db, "c-l")
+    db.x("INSERT INTO cards(concept_id, version, body, fact_check, checked_at) VALUES('c-l', 1, ?, '', ?)",
+         (dumps({"steps": True, "sections": [{"id": f"s-{i}", "check": {"id": f"q{i}"}} for i in range(4)]}), T(1)))
+    db.x("INSERT INTO plan_maps(concept_id, card_version) VALUES('c-l', 1)")
+    db.x("INSERT INTO nodes(id, title, created_at, origin, kind) VALUES('pn-c-l-k0', 'Step', ?, 'plan', 'step')", (T(1),))
+    db.x("INSERT INTO plan_nodes(concept_id, node_key, node_id, section_id, ord) VALUES('c-l', 'k0', 'pn-c-l-k0', 's-x', 0)")
+    learned(db, "c-l", day=10)
+    for i in range(passing + voided):
+        answer(db, "pn-c-l-k0", f"p{i}", f"2026-02-{i + 1:02}T10:00:00+00:00", voided=int(i >= passing))
+    knowledge.backfill_legacy(db)
+    assert set(legacy(db)) == {"c-l", "pn-c-l-k0"}
+    seed.delete_goal(db, "g-1")
+    assert count(db, "evidence") == passing + voided
+    assert not db.one("SELECT 1 FROM nodes WHERE id='pn-c-l-k0'")
+    assert {e["node_id"]: e["voided"] for e in db.q("SELECT * FROM knowledge_events WHERE source='legacy'")} == {
+        "c-l": 1, "pn-c-l-k0": 0 if kept else 1}
+    assert same_as_full_rebuild(db)
+    assert set(raw(db)) == ({"pn-c-l-k0"} if kept else set())
+    if kept:
+        assert raw(db)["pn-c-l-k0"][0] == "known"
+
+
+def test_a_failure_after_voiding_legacy_knowledge_changes_nothing(db):
+    legacy_world(db, "goal")
+    before = snap(db)
+    db.x("CREATE TRIGGER boom BEFORE DELETE ON nodes BEGIN SELECT RAISE(ABORT, 'boom'); END")  # graph.prune, after the void
+    with pytest.raises(sqlite3.DatabaseError):
+        seed.delete_goal(db, "g-1")
+    assert snap(db) == before
+
+
+def test_the_reset_action_clears_the_knowledge_tables_and_keeps_the_marker(tmp_path):
+    path = tmp_path / "study.db"
+    d = DB(path)
+    seed_demo(d)
+    lid = knowledge.save_ladder(d, ladder())
+    knowledge.record(d, "n-vec", "known", "climb", "climb:1", ladder_id=lid, parent_ref="goal:g-ai")
+    actions.reset(d, None, {})
+    assert [count(d, t) for t in NEW_TABLES] == [0, 0, 0, 0]
+    assert d.meta(knowledge.BACKFILLED) == "1"
+    concept(d, "c-b")
+    learned(d, "c-b")
+    d.conn.close()
+    d = DB(path)
+    assert count(d, "knowledge_events") == 0
+
+
+def test_a_workspace_from_before_parent_refs_gains_the_column(tmp_path):
+    path = tmp_path / "old.db"
+    d = DB(path)
+    d.conn.execute("ALTER TABLE knowledge_events DROP COLUMN parent_ref")
+    node(d, "n-vec")
+    d.x("INSERT INTO knowledge_events(ts, node_id, state, source, source_ref) VALUES(?, 'n-vec', 'known', 'practice', 'p-old')",
+        (T(1),))
+    d.conn.close()
+    d = DB(path)
+    assert d.one("SELECT source_ref, parent_ref, voided FROM knowledge_events") == {
+        "source_ref": "p-old", "parent_ref": None, "voided": 0}
+    assert knowledge.void(d, ["p-old"]) == ["n-vec"]
+
+
+# ---------------------------------------------------------------- start levels (the 60-day refresher)
+
+TODAY = date(2026, 6, 1)
+
+
+def steps(db, topic="Steps"):
+    return knowledge.save_ladder(db, {"topic": topic, "topic_level": 4, "cap": 5, "rungs": [
+        {"id": f"idea-{k}", "title": k, "statement": "", "level": lv, "branch": br, "prereqs": []}
+        for k, lv, br in (("a1", 1, "alg"), ("a15", 1.5, "alg"), ("a35", 3.5, "alg"), ("a4", 4, "alg"),
+                          ("a4b", 4, "alg"), ("g2", 2, "geo"))]})
+
+
+def known(db, lid, idea, ts, **kw):
+    return knowledge.record(db, f"idea-{idea}", "known", "climb", f"climb:{idea}-{ts}", ladder_id=lid, ts=ts, **kw)
+
+
+@pytest.mark.parametrize("ideas,want", [
+    ([], {"alg": 1.0, "geo": 1.0}),
+    ([("a4", "2026-05-22T10:00:00+00:00")], {"alg": 4.0, "geo": 1.0}),        # 10 days
+    ([("a4", "2026-04-02T10:00:00+00:00")], {"alg": 4.0, "geo": 1.0}),        # exactly 60 days: no drop
+    ([("a4", "2026-04-01T10:00:00+00:00")], {"alg": 3.0, "geo": 1.0}),        # 61 days
+    ([("a15", "2026-03-03T10:00:00+00:00")], {"alg": 1.0, "geo": 1.0}),       # 90 days: 0.5, never below 1
+    ([("a35", "2026-03-03T10:00:00+00:00")], {"alg": 2.5, "geo": 1.0}),       # 90 days: fractions stay
+    ([("a4", "2026-04-01T10:00:00+00:00"), ("g2", "2026-05-31T10:00:00+00:00")], {"alg": 3.0, "geo": 2.0}),
+    ([("a4", "2026-03-03T10:00:00+00:00"), ("a4b", "2026-05-22T10:00:00+00:00")], {"alg": 4.0, "geo": 1.0}),  # tie
+    ([("a4", "2026-03-03T10:00:00+00:00"), ("a1", "2026-05-31T10:00:00+00:00")], {"alg": 3.0, "geo": 1.0}),
+    ([("a4", "2026-04-02T00:30:00+02:00")], {"alg": 3.0, "geo": 1.0}),        # 2026-04-01 22:30 UTC: 61 days
+    ([("a4", "2026-04-01T23:30:00-02:00")], {"alg": 4.0, "geo": 1.0}),        # 2026-04-02 01:30 UTC: 60 days
+    ([("a4", "2026-06-20T10:00:00+00:00")], {"alg": 4.0, "geo": 1.0})])       # a future date: no drop
+def test_start_levels(db, ideas, want):
+    lid = steps(db)
+    for idea, ts in ideas:
+        known(db, lid, idea, ts)
+    assert knowledge.start_levels(db, lid, TODAY) == want
+
+
+def test_a_level_known_only_on_another_ladder_starts_at_1_here(db):
+    a, b = two_ladders(db)
+    knowledge.record(db, "n-x", "known", "climb", "climb:1", ladder_id=b, ts="2026-05-31T10:00:00+00:00")
+    c = knowledge.save_ladder(db, {"topic": "C", "topic_level": 4, "cap": 5, "rungs": [
+        {"id": "n-z", "title": "Z", "statement": "", "level": 2, "branch": "alg", "prereqs": []}]})
+    assert knowledge.start_levels(db, b, TODAY) == {"alg": 5.0, "geo": 1.0}
+    assert knowledge.start_levels(db, c, TODAY) == {"alg": 1.0}
+    assert knowledge.start_levels(db, a, TODAY) == {"alg": 3.0}  # the same idea, at its level on this ladder
+
+
+def test_a_gap_on_the_highest_rung_starts_from_the_highest_known_one(db):
+    lid = steps(db)
+    known(db, lid, "a35", "2026-05-22T10:00:00+00:00")
+    knowledge.record(db, "idea-a4", "gap", "climb", "climb:g", ladder_id=lid, gap_depth="small",
+                     ts="2026-05-23T10:00:00+00:00")
+    assert knowledge.start_levels(db, lid, TODAY)["alg"] == 3.5
+
+
+def test_hints_retries_and_feedback_do_not_refresh_the_start(db):
+    lid = steps(db)
+    known(db, lid, "a4", "2026-04-01T10:00:00+00:00")
+    for source in ("climb", "lesson_check", "explain_back"):
+        assert knowledge.record(db, "idea-a4", "known", source, f"guided:{source}", ladder_id=lid,
+                                ts="2026-05-31T10:00:00+00:00", independent=False) is None
+    assert prof(db, "idea-a4")["supported_at"] == "2026-04-01T10:00:00+00:00"
+    assert knowledge.start_levels(db, lid, TODAY) == {"alg": 3.0, "geo": 1.0}
+
+
+def test_start_levels_default_to_today_in_utc(db):
+    lid = steps(db)
+    knowledge.record(db, "idea-a4", "known", "climb", "climb:now", ladder_id=lid)
+    assert knowledge.start_levels(db, lid) == {"alg": 4.0, "geo": 1.0}
+
+
+def test_start_levels_of_an_unknown_ladder_are_rejected(db):
+    with pytest.raises(ValueError):
+        knowledge.start_levels(db, "ladder-none", TODAY)
+
+
+# ---------------------------------------------------------------- timeline
+
+def test_timeline_has_climb_and_check_points_per_branch_oldest_first(db):
+    lid, other = steps(db), steps(db, topic="Other")
+    rec_ = knowledge.record
+    rec_(db, "idea-a4", "known", "climb", "c-3", ladder_id=lid, ts="2026-03-01T10:00:00+00:00")
+    rec_(db, "idea-a1", "gap", "lesson_check", "k-1", ladder_id=lid, gap_depth="small", ts="2026-01-01T12:00:00+02:00")
+    rec_(db, "idea-a35", "uncertain", "climb", "c-2", ladder_id=lid, ts="2026-02-01T10:00:00+00:00")
+    rec_(db, "idea-a15", "known", "climb", "c-2b", ladder_id=lid, ts="2026-02-01T10:00:00+00:00")  # same time
+    rec_(db, "idea-a4b", "known", "climb", "c-v", ladder_id=lid, ts="2026-02-15T10:00:00+00:00")
+    knowledge.void(db, ["c-v"])
+    rec_(db, "idea-g2", "known", "practice", "p-1", ladder_id=lid, ts="2026-02-10T10:00:00+00:00")
+    rec_(db, "idea-g2", "known", "explain_back", "x-1", ladder_id=lid, ts="2026-02-11T10:00:00+00:00")
+    rec_(db, "idea-g2", "known", "lesson_check", "k-2", ts="2026-02-12T10:00:00+00:00")  # no ladder
+    rec_(db, "idea-a1", "known", "climb", "c-o", ladder_id=other, ts="2026-02-20T10:00:00+00:00")
+    assert knowledge.timeline(db, lid) == {
+        "alg": [("2026-01-01T10:00:00+00:00", 1.0), ("2026-02-01T10:00:00+00:00", 3.5),
+                ("2026-02-01T10:00:00+00:00", 1.5), ("2026-03-01T10:00:00+00:00", 4.0)],
+        "geo": []}
+    assert knowledge.timeline(db, other) == {"alg": [("2026-02-20T10:00:00+00:00", 1.0)], "geo": []}
+    assert [e["voided"] for e in knowledge.history(db, "idea-a4b")] == [1]  # the audit keeps it
+    with pytest.raises(ValueError):
+        knowledge.timeline(db, "ladder-none")

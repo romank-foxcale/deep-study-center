@@ -28,7 +28,7 @@ import re
 import secrets
 from typing import TYPE_CHECKING
 
-from . import graph, guidelines, mcq, progress, sources, state
+from . import graph, guidelines, knowledge, mcq, progress, sources, state
 from .db import DB, dumps, loads, now
 
 if TYPE_CHECKING:
@@ -336,11 +336,27 @@ def retry(db: DB, jobs: Jobs, sid: str) -> None:
         advance(db, jobs, sid)
 
 
+def knowledge_refs(db: DB, sid: str) -> list[str]:
+    """The knowledge-event refs this session owns (SPEC §56): the session, its answers, and the evidence and gradings
+    of those answers (``answer`` names their item "<session id>-<item id>")."""
+    items = [r["id"] for r in db.q("SELECT id FROM session_items WHERE session_id=?", (sid,))]
+    refs = [f"session:{sid}", *(f"session_answer:{i}" for i in items)]
+    names = [f"{sid}-{i}" for i in items]
+    if names:
+        marks = ",".join("?" * len(names))
+        refs += [f"answer:{r['id']}" for r in db.q(f"SELECT id FROM evidence WHERE item_id IN ({marks})", names)]
+        refs += [f"grading:{r['id']}" for r in db.q(f"SELECT id FROM gradings WHERE item_id IN ({marks})", names)]
+    return refs
+
+
 def delete(db: DB, sid: str) -> None:
-    """Remove a session. Nodes it made stay only if they have evidence or are used elsewhere."""
-    made = [r["node_id"] for r in db.q("SELECT node_id FROM session_nodes WHERE session_id=? AND created=1", (sid,))]
-    with db.tx():
-        db.conn.execute("DELETE FROM evidence WHERE item_id LIKE ?", (f"{sid}-%",))
+    """Remove a session. Nodes it made stay only if they have evidence or are used elsewhere. Its knowledge events are
+    voided in the same transaction (SPEC §56)."""
+    with graph._writing(db):
+        made = [r["node_id"] for r in db.q("SELECT node_id FROM session_nodes WHERE session_id=? AND created=1", (sid,))]
+        names = [f"{sid}-{r['id']}" for r in db.q("SELECT id FROM session_items WHERE session_id=?", (sid,))]
+        knowledge.void(db, knowledge_refs(db, sid))
+        db.conn.executemany("DELETE FROM evidence WHERE item_id=?", [(n,) for n in names])
         db.conn.execute("DELETE FROM session_items WHERE session_id=?", (sid,))
         db.conn.execute("DELETE FROM session_nodes WHERE session_id=?", (sid,))
         db.conn.execute("DELETE FROM sessions WHERE id=?", (sid,))

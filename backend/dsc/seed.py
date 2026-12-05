@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from importlib import resources
 
-from . import engine, knowledge
+from . import engine, graph, knowledge
 from .db import DB, dumps, now
 
 TABLES = ("goals", "tracks", "modules", "concepts", "cards", "prose", "renditions", "signals", "evidence",
@@ -183,10 +183,27 @@ PER_CONCEPT_TABLES = ("cards", "prose", "renditions", "evidence", "feedback", "n
 
 def delete_goal(db: DB, goal_id: str) -> None:
     """Remove a goal and everything learned inside it (backups keep a copy). The playbook stays:
-    it describes the learner, not the goal."""
-    concept_ids = [r["id"] for r in db.q("""SELECT c.id FROM concepts c JOIN modules m ON m.id = c.module_id
-                                           JOIN tracks t ON t.id = m.track_id WHERE t.goal_id = ?""", (goal_id,))]
-    with db.tx():
+    it describes the learner, not the goal. Its knowledge events are voided in the same transaction (SPEC §56)."""
+    with graph._writing(db):
+        concept_ids = [r["id"] for r in db.q("""SELECT c.id FROM concepts c JOIN modules m ON m.id = c.module_id
+                                               JOIN tracks t ON t.id = m.track_id WHERE t.goal_id = ?""", (goal_id,))]
+        refs = [f"goal:{goal_id}", *(f"lesson:{c}" for c in concept_ids),
+                *(f"bookstudy:{r['id']}" for r in db.q("SELECT id FROM books WHERE goal_id=?", (goal_id,)))]
+        legacy: list[str] = []
+        steps: list[str] = []
+        if concept_ids:
+            marks = ",".join("?" * len(concept_ids))
+            refs += [f"answer:{r['id']}" for r in db.q(f"SELECT id FROM evidence WHERE concept_id IN ({marks})", concept_ids)]
+            refs += [f"grading:{r['id']}" for r in db.q(f"SELECT id FROM gradings WHERE concept_id IN ({marks})", concept_ids)]
+            # imported knowledge (legacy:<node>) of the goal's ideas, its lessons' steps and mapped checks
+            nodes = graph.node_of(db)
+            owned = {nodes.get(c, c) for c in concept_ids} | {
+                r["node_id"] for r in db.q(f"SELECT node_id FROM plan_nodes WHERE concept_id IN ({marks})", concept_ids)}
+            legacy = sorted(owned & {r["node_id"] for r in db.q(
+                "SELECT node_id FROM knowledge_events WHERE source='legacy' AND voided=0")})
+            # the goal's own step ideas: graph sync removes their nodes once the lessons' cards are gone
+            steps = [r["node_id"] for r in db.q(
+                f"SELECT node_id FROM plan_nodes WHERE own=1 AND concept_id IN ({marks}) ORDER BY node_id", concept_ids)]
         for t in PER_CONCEPT_TABLES:
             db.conn.executemany(f"DELETE FROM {t} WHERE concept_id = ?", [(c,) for c in concept_ids])
         db.conn.execute("DELETE FROM concepts WHERE module_id IN (SELECT m.id FROM modules m JOIN tracks t ON t.id = m.track_id WHERE t.goal_id = ?)", (goal_id,))
@@ -200,8 +217,17 @@ def delete_goal(db: DB, goal_id: str) -> None:
             db.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('active_goal', ?)", (nxt[0],))
         else:
             db.conn.execute("DELETE FROM meta WHERE key = 'active_goal'")
-    from . import graph
-    graph.prune(db)  # nodes that no concept uses any more
+        if legacy:  # imported knowledge stays only while evidence left elsewhere still makes the idea learned
+            st = graph.states(db)
+            kept = {n for n, s in st.items() if s.state == "learned"}
+            if steps:  # a removed step keeps what its own surviving evidence proves, not what its lesson gave it
+                marks = ",".join("?" * len(steps))
+                own = db.q(f"SELECT * FROM evidence WHERE concept_id IN ({marks}) ORDER BY id", steps)
+                alive = engine.derive_concepts([{"id": n, "p_init": 0.1, "prereqs": []} for n in steps], own)
+                kept |= {n for n, s in alive.items() if s.state == "learned"}
+            refs += [f"legacy:{n}" for n in legacy if n not in kept]
+        knowledge.void(db, refs)
+        graph.prune(db)  # nodes that no concept uses any more
 
 
 def ensure_routes(db: DB) -> None:

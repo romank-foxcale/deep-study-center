@@ -274,15 +274,15 @@ CREATE TABLE IF NOT EXISTS ladder_rungs (
   prereqs TEXT NOT NULL DEFAULT '[]', title TEXT NOT NULL, statement TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (ladder_id, node_id));
 CREATE INDEX IF NOT EXISTS ladder_rungs_node ON ladder_rungs(node_id);
--- Append-only: one row per thing learned about an idea; voided by later steps, never edited. level = the idea's level
--- on ladder_id (both NULL for evidence without a ladder).
+-- Append-only: one row per thing learned about an idea; voided (knowledge.void), never edited. level = the idea's level
+-- on ladder_id (both NULL for evidence without a ladder). parent_ref = the record that owns it (NULL: none).
 CREATE TABLE IF NOT EXISTS knowledge_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, node_id TEXT NOT NULL, ladder_id TEXT, level REAL,
   state TEXT NOT NULL CHECK (state IN ('known', 'uncertain', 'gap', 'untested')),
   gap_depth TEXT CHECK (gap_depth IN ('deep', 'medium', 'small')),
   confidence REAL CHECK (confidence BETWEEN 0 AND 1),
   source TEXT NOT NULL CHECK (source IN ('climb', 'lesson_check', 'explain_back', 'practice', 'legacy')),
-  source_ref TEXT NOT NULL DEFAULT '', voided INTEGER NOT NULL DEFAULT 0 CHECK (voided IN (0, 1)),
+  source_ref TEXT NOT NULL DEFAULT '', voided INTEGER NOT NULL DEFAULT 0 CHECK (voided IN (0, 1)), parent_ref TEXT,
   CHECK ((state = 'gap') = (gap_depth IS NOT NULL)), CHECK ((ladder_id IS NULL) = (level IS NULL)),
   CHECK (source != 'climb' OR ladder_id IS NOT NULL),
   CHECK (source != 'legacy' OR (state = 'known' AND ladder_id IS NULL)),
@@ -355,7 +355,8 @@ MIGRATIONS = [
     ("sources", "sha256", "TEXT NOT NULL DEFAULT ''"),        # the file's hash, to find a duplicate upload
     ("sources", "url", "TEXT NOT NULL DEFAULT ''"),           # a link source (web page, video): no file
     ("sources", "marks", "TEXT NOT NULL DEFAULT '[]'"),       # a video: the second each page starts at (SPEC §47)
-    ("books", "plan", "INTEGER NOT NULL DEFAULT 1"),         # the lesson plan rule the book was mapped with (2: one idea per lesson)               # last match against the formula lessons  # chapter | reference (glossary, reading list: no lessons)
+    ("knowledge_events", "parent_ref", "TEXT"),            # the record that owns the event (SPEC §56)
+    ("books", "plan", "INTEGER NOT NULL DEFAULT 1"),        # the lesson plan rule the book was mapped with (2: one idea per lesson)               # last match against the formula lessons  # chapter | reference (glossary, reading list: no lessons)
 ]
 
 

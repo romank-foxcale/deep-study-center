@@ -6,6 +6,11 @@
 - **Knowledge events** are append-only: one row per thing learned about an idea. A wrong one is voided, never edited.
 - **The profile** is one row per node, replayed from the node's non-voided events oldest first (``_replay``). A row is
   rewritten only when the fingerprint of its events changed.
+- **Provenance**: ``source_ref`` names the evidence behind an event, ``parent_ref`` (optional) the record that owns
+  it. Canonical refs are ``answer:<evidence.id>``, ``grading:<gradings.id>``, ``session_answer:<session_items.id>``,
+  ``session:<id>``, ``bookstudy:<id>``, ``goal:<id>``, ``lesson:<concept id>`` and ``climb:<unique id>``; older opaque
+  source refs stay valid. When the evidence or owner goes, ``void`` voids the events whose ``source_ref`` or
+  ``parent_ref`` equals its ref (exact match, never a pattern), in the caller's transaction.
 
 Pure functions over the database: no model calls. Nothing in sessions, the API or the UI uses this yet.
 """
@@ -15,7 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import timezone
+from datetime import date, datetime, timezone
 
 from . import engine, graph
 from .climb import _id, _num
@@ -26,7 +31,9 @@ DEPTHS = ("deep", "medium", "small")
 SOURCES = ("climb", "lesson_check", "explain_back", "practice", "legacy")
 INDEPENDENT = ("climb", "lesson_check", "explain_back", "practice")  # evidence that can clear a gap (not legacy)
 BACKFILLED = "knowledge_backfill"  # meta key: the one-time legacy import ran (db.py, seed.py)
-_COLS = ("ts", "node_id", "ladder_id", "level", "state", "gap_depth", "confidence", "source", "source_ref")
+REFS = ("answer", "grading", "session_answer", "session", "bookstudy", "goal", "lesson", "climb")  # "<kind>:<id>"
+REFRESH_DAYS = 60  # support older than this starts the climb one level lower (a refresher)
+_COLS = ("ts", "node_id", "ladder_id", "level", "state", "gap_depth", "confidence", "source", "source_ref", "parent_ref")
 
 
 def _hash(v) -> str:
@@ -99,8 +106,13 @@ def save_ladder(db: DB, ladder: dict) -> str:
 
 # ---------------------------------------------------------------- events
 
-def _event(db: DB, node_id, state, source, source_ref, ladder_id, level, gap_depth, confidence, ts) -> dict:
+def _event(db: DB, node_id, state, source, source_ref, ladder_id, level, gap_depth, confidence, ts,
+           parent_ref=None) -> dict:
     """A validated event row (not written). On a ladder, the level is the idea's level there, never another one."""
+    if parent_ref is not None:
+        kind, _, rest = _id(parent_ref).partition(":")
+        if kind not in REFS or not rest:
+            raise ValueError(f"invalid parent ref: {parent_ref!r}")
     if state not in STATES:
         raise ValueError(f"invalid state: {state!r}")
     if source not in SOURCES:
@@ -128,7 +140,7 @@ def _event(db: DB, node_id, state, source, source_ref, ladder_id, level, gap_dep
         level = rung["level"]
     return {"ts": now() if ts is None else _utc(ts), "node_id": node_id, "ladder_id": ladder_id, "level": level,
             "state": state, "gap_depth": gap_depth, "confidence": confidence, "source": source,
-            "source_ref": _id(source_ref)}
+            "source_ref": _id(source_ref), "parent_ref": parent_ref}
 
 
 def _insert(db: DB, ev: dict) -> dict:
@@ -139,11 +151,11 @@ def _insert(db: DB, ev: dict) -> dict:
 
 def record(db: DB, node_id: str, state: str, source: str, source_ref: str, *, ladder_id: str | None = None,
            level: float | None = None, gap_depth: str | None = None, confidence: float | None = None,
-           ts: str | None = None, independent: bool = True) -> dict | None:
+           ts: str | None = None, independent: bool = True, parent_ref: str | None = None) -> dict | None:
     """Append one thing learned about an idea and refresh its profile row. ``independent=False`` (a guided retry, a
-    hint, feedback) is no evidence: nothing is written and nothing is refreshed."""
+    hint, feedback) is no evidence: nothing is written and nothing is refreshed. ``parent_ref``: the owner (``REFS``)."""
     with graph._writing(db):
-        ev = _event(db, node_id, state, source, source_ref, ladder_id, level, gap_depth, confidence, ts)
+        ev = _event(db, node_id, state, source, source_ref, ladder_id, level, gap_depth, confidence, ts, parent_ref)
         if not independent:
             return None
         out = _insert(db, ev)
@@ -151,10 +163,12 @@ def record(db: DB, node_id: str, state: str, source: str, source_ref: str, *, la
     return out
 
 
-def record_climb(db: DB, ladder_id: str, climb_state: dict, source_ref: str) -> list[dict]:
+def record_climb(db: DB, ladder_id: str, climb_state: dict, source_ref: str, *,
+                 parent_ref: str | None = None) -> list[dict]:
     """One climb event per idea the climb tested (known, uncertain, or gap with its depth), at the idea's level on this
     ladder, never the level the question was asked at. Untested ideas, branch levels and stop reasons write nothing.
-    The whole state is checked before anything is written. The same ``source_ref`` again returns what it wrote first."""
+    The whole state is checked before anything is written. The same ``source_ref`` again returns what it wrote first.
+    A climb that must go with its goal, lesson or session names that owner in ``parent_ref``."""
     _id(source_ref)
     with graph._writing(db):
         rungs = {r["node_id"]: r["branch"] for r in db.q("SELECT node_id, branch FROM ladder_rungs WHERE ladder_id=?",
@@ -176,7 +190,7 @@ def record_climb(db: DB, ladder_id: str, climb_state: dict, source_ref: str) -> 
                 if ev[idea] not in ("known", "uncertain", "gap"):
                     raise ValueError(f"invalid climb evidence: {ev[idea]!r}")
                 todo.append(_event(db, idea, ev[idea], "climb", source_ref, ladder_id, None,
-                                   depth.get(idea) if ev[idea] == "gap" else None, None, ts))
+                                   depth.get(idea) if ev[idea] == "gap" else None, None, ts, parent_ref))
         out = []
         for e in todo:
             old = db.one("""SELECT * FROM knowledge_events WHERE source='climb' AND source_ref=? AND ladder_id=?
@@ -184,6 +198,25 @@ def record_climb(db: DB, ladder_id: str, climb_state: dict, source_ref: str) -> 
             out.append(old or _insert(db, e))
         rebuild(db, [e["node_id"] for e in todo])
     return out
+
+
+def void(db: DB, source_refs: list[str]) -> list[str]:
+    """The evidence or owner behind these refs went away: void the active events whose ``source_ref`` or
+    ``parent_ref`` equals one of them (rows stay, history keeps them) and rebuild those ideas' profile rows, inside the
+    caller's transaction. Returns the affected node ids, sorted; nothing matched writes nothing."""
+    refs = sorted(set(source_refs))
+    if not refs:
+        return []
+    # lean: one IN list per call (SQLite allows 32766 variables) and a table scan; chunk the refs or index
+    # source_ref/parent_ref if one owner ever holds that many records or the log grows large.
+    marks = ",".join("?" * len(refs))
+    where = f"voided=0 AND (source_ref IN ({marks}) OR parent_ref IN ({marks}))"
+    with graph._writing(db):
+        nodes = sorted({r["node_id"] for r in db.q(f"SELECT node_id FROM knowledge_events WHERE {where}", refs * 2)})
+        if nodes:
+            db.conn.execute(f"UPDATE knowledge_events SET voided=1 WHERE {where}", refs * 2)
+            rebuild(db, nodes)
+    return nodes
 
 
 # ---------------------------------------------------------------- the profile
@@ -273,6 +306,45 @@ def level_on(db: DB, ladder_id: str) -> dict[str, float | None]:
         cur = out.setdefault(r["branch"], None)
         if r["node_id"] in known and (cur is None or r["level"] > cur):
             out[r["branch"]] = r["level"]
+    return out
+
+
+def start_levels(db: DB, ladder_id: str, today: date | None = None) -> dict[str, float]:
+    """Per branch, the level a new climb on this ladder starts at (``climb.start``): the highest level known now on
+    this ladder (``level_on``), 1 lower when the support of that idea (``supported_at``; the newest among equal
+    rungs) is more than ``REFRESH_DAYS`` UTC calendar days before ``today`` (default: today in UTC). Never below 1;
+    fractions stay; nothing known on a branch starts at 1."""
+    today = today or datetime.now(timezone.utc).date()
+    with graph._writing(db):
+        levels = level_on(db, ladder_id)
+        rungs = db.q("SELECT node_id, level, branch FROM ladder_rungs WHERE ladder_id=?", (ladder_id,))
+        support = {p["node_id"]: p["supported_at"] for p in profile(db, [r["node_id"] for r in rungs])
+                   if p["state"] == "known"}
+    out: dict[str, float] = {}
+    for branch, level in levels.items():
+        if level is None:
+            out[branch] = 1.0
+            continue
+        ts = max((engine._ts(support[r["node_id"]]) for r in rungs
+                  if r["branch"] == branch and r["level"] == level and r["node_id"] in support))
+        old = (today - ts.astimezone(timezone.utc).date()).days > REFRESH_DAYS
+        out[branch] = max(1.0, level - 1) if old else level
+    return out
+
+
+def timeline(db: DB, ladder_id: str) -> dict[str, list[tuple[str, float]]]:
+    """Per branch of this saved ladder, the dated points (event time, rung level) of the non-voided climb and lesson
+    check events on this ladder, oldest first (UTC time, then id): the level chart. Read from the events (``history``),
+    never from the profile; a branch without points has an empty list."""
+    rungs = db.q("SELECT node_id, branch FROM ladder_rungs WHERE ladder_id=?", (ladder_id,))
+    if not rungs:
+        raise ValueError(f"unknown ladder: {ladder_id!r}")
+    out: dict[str, list[tuple[str, float]]] = {r["branch"]: [] for r in rungs}
+    points = sorted(((r["branch"], e) for r in rungs for e in history(db, r["node_id"])
+                     if not e["voided"] and e["ladder_id"] == ladder_id and e["source"] in ("climb", "lesson_check")),
+                    key=lambda p: _order(p[1]))
+    for branch, e in points:
+        out[branch].append((e["ts"], e["level"]))
     return out
 
 
