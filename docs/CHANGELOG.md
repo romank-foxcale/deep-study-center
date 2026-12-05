@@ -5,6 +5,11 @@ work still open is in [TODO.md](TODO.md).
 
 ## Unreleased
 
+- **Lesson checks** (SPEC §57): cards with key parts ask two questions per part ("What is it?", "What is it for?"),
+  graded separately. A part passes on (1,1), (1,0.5) or (0.5,1); the lesson check is complete only when every part
+  passed. A lesson with 2 or more sections or 20 minutes or more has 2 parts. A failure moves to another part, then
+  to an explicit needs-recovery state. New research cards get key parts; old and reused cards keep one question.
+  Undo (`undoAnswer` with `checkId`) voids a pair, its knowledge events and the completion evidence.
 - **Focus rules for lessons**: new lesson text says first what you can do after a section, numbers each process,
   ends with one next action, keeps side topics in an optional "More" part, keeps lists to 5 items and shows progress
   only from real data. This works in every writing style. Graders, planners and other internal jobs do not use it.

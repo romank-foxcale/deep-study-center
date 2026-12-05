@@ -15,7 +15,7 @@ from .db import DB, dumps, now
 
 TABLES = ("goals", "tracks", "modules", "concepts", "cards", "prose", "renditions", "signals", "evidence",
           "feedback", "notes", "diffs", "chats", "routes", "jobs", "meta", "lesson_versions", "lesson_heads",
-          "lesson_reverts", "guidelines", "lesson_plans", "book_cuts",
+          "lesson_reverts", "guidelines", "lesson_plans", "book_cuts", "lesson_checks", "lesson_check_versions",
           "knowledge_profile", "knowledge_events", "ladder_rungs", "ladders")  # SPEC §56, children first
 
 # Routes added after the demo data was exported; ensure_routes() adds them to older workspaces too.
@@ -101,6 +101,7 @@ def seed_demo(db: DB) -> None:
     d = load_demo()
     ts = now()
     with db.tx():
+        db.conn.execute("DELETE FROM gradings WHERE check_id IS NOT NULL")  # lesson-check grades before their checks
         for t in TABLES:
             db.conn.execute(f"DELETE FROM {t}")
         # the legacy import is a migration: a reset workspace must not import its later learning as legacy
@@ -178,7 +179,8 @@ def init_empty(db: DB) -> None:
 
 PER_CONCEPT_TABLES = ("cards", "prose", "renditions", "evidence", "feedback", "notes", "chats", "gradings",
                       "card_proposals", "runner_approvals", "activity", "lesson_versions", "lesson_heads", "lesson_reverts",
-                      "lesson_plans", "lesson_graphs", "lesson_graph_notes", "step_predictions", "concept_nodes")
+                      "lesson_plans", "lesson_graphs", "lesson_graph_notes", "step_predictions", "concept_nodes",
+                      "lesson_checks", "lesson_check_versions")
 
 
 def delete_goal(db: DB, goal_id: str) -> None:

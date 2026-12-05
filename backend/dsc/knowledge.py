@@ -159,6 +159,9 @@ def record(db: DB, node_id: str, state: str, source: str, source_ref: str, *, la
         if not independent:
             return None
         out = _insert(db, ev)
+        if parent_ref:
+            db.conn.execute("UPDATE knowledge_events SET parent_ref=? WHERE id=?", (parent_ref, out["id"]))
+            out["parent_ref"] = parent_ref
         rebuild(db, [node_id])
     return out
 

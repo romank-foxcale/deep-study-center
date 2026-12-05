@@ -265,7 +265,12 @@ RESEARCH_SCHEMA = {"type": "object", "required": ["concepts"], "properties": {"c
                      "sections": {"type": "array", "minItems": 2, "items": {"type": "object", "required": ["id", "heading", "purpose", "angles"],
                                   "properties": {"id": {"type": "string"}, "heading": {"type": "string"}, "purpose": {"type": "string"},
                                                  "angles": {"type": "array", "minItems": 1, "items": _ANGLE},
-                                                 "check": _CHECK, "code": _CODE, "explain": _EXPLAIN, "viz": viz.SCHEMA}}}}}}}}}}
+                                                 "check": _CHECK, "code": _CODE, "explain": _EXPLAIN, "viz": viz.SCHEMA}}},
+                     "keyParts": {"type": "array", "items": {  # SPEC §57: what the lesson check asks
+                         "type": "object", "required": ["title", "what", "for"], "properties": {
+                             "id": {"type": "string"}, "title": {"type": "string"}, "sectionId": {"type": "string"},
+                             "what": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                             "for": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}}}}}}}}}
 
 
 def run_research_module(jobs: Jobs, jid: int, d: dict) -> dict:
@@ -304,6 +309,8 @@ def run_research_module(jobs: Jobs, jid: int, d: dict) -> dict:
         schema=RESEARCH_SCHEMA, model="opus", tools=("WebSearch", "WebFetch"), timeout=1800, max_turns=60))
     concepts = []
     for c in (out["concepts"][:1] if target else out["concepts"]):
+        if c.get("card"):  # a newly written card gets the lesson check (SPEC §57); reused cards below keep theirs
+            c["card"]["keyParts"] = [k for k in c["card"].get("keyParts") or [] if isinstance(k, dict)]
         reused = library.take(db, c["reuse_key"]) if c.get("reuse_key") else None
         if reused:  # an existing fact-checked card from the shared library
             c = {**c, "card": reused, "reused": True}
@@ -410,6 +417,8 @@ GRADE_SCHEMA = {"type": "object", "required": ["score", "feedback", "missing", "
 def run_grade(jobs: Jobs, jid: int, d: dict) -> dict:
     db = jobs.db
     g = db.one("SELECT * FROM gradings WHERE id=?", (d["grading_id"],))
+    if g.get("check_id"):
+        return _grade_check(jobs, jid, g)
     card = state.latest_card(db, g["concept_id"]) or {}
     sec = next(s for s in card.get("sections", []) if s.get("explain", {}).get("id") == g["item_id"])
     concept = db.one("SELECT title FROM concepts WHERE id=?", (g["concept_id"],))
@@ -434,8 +443,39 @@ def run_grade(jobs: Jobs, jid: int, d: dict) -> dict:
     return {"score": score}
 
 
+def _grade_check(jobs: Jobs, jid: int, g: dict) -> dict:
+    """One answer of a lesson check pair (SPEC §57): its own question and rubric snapshot, never the latest card."""
+    from . import lesson_checks
+    db = jobs.db
+    if not lesson_checks.gradable(db, g["id"]):
+        return {"skipped": True}
+    concept = db.one("SELECT title FROM concepts WHERE id=?", (g["concept_id"],))
+    out = jobs.call(jid, "Grading", Call(
+        prompt=prompt("grade", concept=concept["title"] if concept else g["concept_id"], question=g["question_text"],
+                      rubric="\n".join(f"- {r}" for r in loads(g["rubric"], [])), answer=g["answer"]),
+        schema=GRADE_SCHEMA, model="sonnet", timeout=240))
+    score = out.get("score") if isinstance(out, dict) else None
+    if isinstance(score, bool) or score not in (0, 0.5, 1):
+        raise ValueError(f"invalid grade: {score!r}")
+    review = reasoning.clean(out, g["answer"])
+    keep = {k: review[k] for k in ("parts", "assumption", "follow", "truth", "takeaway")}
+    with db.tx():
+        if not lesson_checks.gradable(db, g["id"]):  # undone or graded while the grader ran
+            return {"skipped": True}
+        db.x("UPDATE gradings SET status='graded', score=?, feedback=?, missing=?, followup=?, review=? WHERE id=?",
+             (float(score), out.get("feedback") or "", dumps(out.get("missing", [])), out.get("followup") or "",
+              dumps(keep) if keep["parts"] or keep["assumption"] or keep["truth"] else None, g["id"]))
+        done = lesson_checks.apply_grades(db, g["check_id"])
+    if done:
+        c = db.one("SELECT concept_id, lesson_version FROM lesson_checks WHERE id=?", (g["check_id"],))
+        if lesson_checks.record_completion(db, c["concept_id"], c["lesson_version"]):
+            progress.on_finished(db, jobs, c["concept_id"])
+    return {"score": float(score), "complete": done}
+
+
 def fallback_grade(jobs: Jobs, jid: int, d: dict) -> None:
-    jobs.db.x("UPDATE gradings SET status='ungraded', feedback=? WHERE id=?",
+    # A linked row takes "ungraded" only while it is still open: never revive a voided row or overwrite a grade.
+    jobs.db.x("UPDATE gradings SET status='ungraded', feedback=? WHERE id=? AND (check_id IS NULL OR status='pending')",
               ("No grader is available right now (see Settings → Providers). Your answer is saved; try again later.",
                d["grading_id"]))
 
