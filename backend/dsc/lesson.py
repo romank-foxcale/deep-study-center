@@ -199,6 +199,7 @@ def view(db: DB, cid: str, book: str | None = None) -> dict:
         "formulasPending": any(j["status"] in ("queued", "running") and j["kind"] == "formula_notes"
                                and j["input"].get("concept_id") == cid for j in state.jobs(db)),
         "conceptId": cid, "card": state.public_card(card) if card else None, "sections": sections,
+        "lessonCheck": state.lesson_checks(db, [card]).get(cid) if card else None,  # SPEC §57; read only
         "rendering": rendering, "renderError": failed if not rendering else None,
         "rendition": r and {"cardVersion": r["card_version"], "playbookVersion": r["playbook_version"],
                             "studied": _studied(db, cid, r), "stale": state.is_stale(r, card, pb),

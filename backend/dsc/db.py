@@ -292,6 +292,17 @@ CREATE INDEX IF NOT EXISTS knowledge_events_node ON knowledge_events(node_id, ts
 CREATE TABLE IF NOT EXISTS knowledge_profile (
   node_id TEXT PRIMARY KEY, state TEXT NOT NULL, gap_depth TEXT, best_level REAL, best_ladder_id TEXT,
   supported_at TEXT NOT NULL, source TEXT NOT NULL, confidence REAL, fingerprint TEXT NOT NULL);
+-- Lesson checks (SPEC §57): the key parts of one card version and its explicit completion; one row per attempt.
+CREATE TABLE IF NOT EXISTS lesson_check_versions (
+  concept_id TEXT NOT NULL, lesson_version INTEGER NOT NULL, parts TEXT NOT NULL, next_part TEXT,
+  recovery_part TEXT, complete INTEGER NOT NULL DEFAULT 0, completed_at TEXT, evidence_id INTEGER,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (concept_id, lesson_version));
+CREATE TABLE IF NOT EXISTS lesson_checks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, concept_id TEXT NOT NULL, lesson_version INTEGER NOT NULL, part_id TEXT NOT NULL,
+  part_title TEXT NOT NULL, node_id TEXT NOT NULL, attempt INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'passed', 'failed', 'needs_recovery')),
+  submitted INTEGER NOT NULL DEFAULT 0, voided INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE (concept_id, lesson_version, attempt));
 -- Step lessons (SPEC §43): the learner's prediction before a step (not graded evidence: guessing is the point).
 CREATE TABLE IF NOT EXISTS step_predictions (
   id INTEGER PRIMARY KEY AUTOINCREMENT, concept_id TEXT NOT NULL, section_id TEXT NOT NULL, choice INTEGER NOT NULL,
@@ -356,6 +367,10 @@ MIGRATIONS = [
     ("sources", "url", "TEXT NOT NULL DEFAULT ''"),           # a link source (web page, video): no file
     ("sources", "marks", "TEXT NOT NULL DEFAULT '[]'"),       # a video: the second each page starts at (SPEC §47)
     ("knowledge_events", "parent_ref", "TEXT"),            # the record that owns the event (SPEC §56)
+    ("gradings", "check_id", "INTEGER"),                   # a lesson check pair (SPEC §57); NULL = a single explain-back
+    ("gradings", "question", "TEXT"),                      # what | for
+    ("gradings", "question_text", "TEXT"),                 # snapshot of the question asked
+    ("gradings", "rubric", "TEXT"),                        # snapshot of its own rubric (JSON list)
     ("books", "plan", "INTEGER NOT NULL DEFAULT 1"),        # the lesson plan rule the book was mapped with (2: one idea per lesson)               # last match against the formula lessons  # chapter | reference (glossary, reading list: no lessons)
 ]
 

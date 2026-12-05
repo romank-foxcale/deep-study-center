@@ -76,6 +76,8 @@ def public_card(card: dict) -> dict:
             s["explain"] = strip_explain(s["explain"])
         sections.append(s)
     out["sections"] = sections
+    if isinstance(card.get("keyParts"), list):  # key-part criteria are rubrics too (SPEC §57)
+        out["keyParts"] = [{k: p[k] for k in ("id", "title") if k in p} for p in card["keyParts"] if isinstance(p, dict)]
     return out
 
 
@@ -166,6 +168,13 @@ def reasoning_log(db: DB, concept_id: str | None = None, limit: int = 10) -> str
     return "\n".join(lines) or "(none yet)"
 
 
+def lesson_checks(db: DB, cards: list[dict]) -> dict:
+    """Lesson check state of each latest card version that has one (SPEC §57), keyed by concept id."""
+    from . import lesson_checks as lc
+    views = {c["conceptId"]: lc.view(db, c["conceptId"], c["version"]) for c in cards}
+    return {k: v for k, v in views.items() if v}
+
+
 def gradings(db: DB, concept_ids: list[str]) -> dict:
     from . import reasoning
     """Latest explain-back attempt per (concept, item): pending, graded or ungraded."""
@@ -198,7 +207,7 @@ def snapshot(db: DB) -> dict:
             "goals": [{"id": g["id"], "title": g["title"]} for g in db.q("SELECT id, title FROM goals WHERE kind != 'bookstudy' ORDER BY created_at")]}
     if not gid:
         return {**base, "goal": None, "tracks": [], "modules": [], "concepts": [], "cards": [], "renditions": [],
-                "feedback": [], "notes": [], "chats": {}, "answers": {}, "gradings": {},
+                "feedback": [], "notes": [], "chats": {}, "answers": {}, "gradings": {}, "lessonChecks": {},
                 "reflections": reflections(db), "settings": settings(db), "cardProposals": []}
 
     g = db.one("SELECT * FROM goals WHERE id=?", (gid,))
@@ -238,6 +247,7 @@ def snapshot(db: DB) -> dict:
         "chats": _chats(db, ids),
         "answers": answers(db, ids),
         "gradings": gradings(db, ids),
+        "lessonChecks": lesson_checks(db, cards),
         "reflections": reflections(db),
         "settings": settings(db),
         "cardProposals": card_proposals(db, ids),

@@ -118,6 +118,8 @@ def review_reasoning(db: DB, jobs: Jobs, a: dict) -> None:
 
 def explain(db: DB, jobs: Jobs, a: dict) -> None:
     """Explain-back: the learner's own words, graded against a rubric by an independent grader job."""
+    if "answers" in a or "checkId" in a or "lessonVersion" in a:
+        return _explain_pair(db, jobs, a)
     cid, item_id, text = a["conceptId"], a["itemId"], (a.get("answer") or "").strip()
     item = _card_item(db, cid, item_id)
     if not item or item["kind"] != "explain":
@@ -130,6 +132,37 @@ def explain(db: DB, jobs: Jobs, a: dict) -> None:
                (now(), cid, item_id, text[:4000], "pending", conf, drawing))
     jobs.enqueue("grade", "Grade explanation", {"grading_id": gid, "concept_id": cid, "angle": a.get("angle")})
     _steps_on(db, jobs, cid)
+
+
+def start_lesson_check(db: DB, jobs: Jobs, a: dict) -> None:
+    """Open (or resume) the lesson check attempt of one card version (SPEC §57)."""
+    from . import lesson_checks
+    try:
+        lesson_checks.start_attempt(db, str(a["conceptId"]), int(a["lessonVersion"]))
+    except (KeyError, TypeError, ValueError) as e:  # CheckError is a ValueError
+        raise ActionError(str(e)) from e
+
+
+def _explain_pair(db: DB, jobs: Jobs, a: dict) -> None:
+    """A lesson check pair (SPEC §57): both answers saved first, then one grade job per answer."""
+    from . import lesson_checks
+    cid, answers = a.get("conceptId"), a.get("answers")
+    try:
+        c = db.one("SELECT * FROM lesson_checks WHERE id=?", (int(a.get("checkId")),))
+        version = int(a.get("lessonVersion"))
+    except (TypeError, ValueError):
+        raise ActionError("a lesson check needs its checkId and lessonVersion") from None
+    if not c or c["concept_id"] != cid or c["lesson_version"] != version:
+        raise ActionError("this check is not part of that lesson")
+    if not isinstance(answers, dict) or any(len(str(answers.get(k) or "").strip()) < 15 for k in lesson_checks.QUESTIONS):
+        raise ActionError("write a few sentences in your own words for both questions first")
+    _, conf = progress.reasoning(a)
+    try:
+        ids = lesson_checks.submit_pair(db, c["id"], {k: str(answers[k]) for k in lesson_checks.QUESTIONS}, conf)
+    except lesson_checks.CheckError as e:
+        raise ActionError(str(e)) from e
+    for gid in ids:
+        jobs.enqueue("grade", "Grade explanation", {"grading_id": gid, "concept_id": cid, "angle": a.get("angle")})
 
 
 def _save_drawing(data: object) -> str | None:
@@ -947,7 +980,15 @@ def decide_card_proposal(db: DB, jobs: Jobs, a: dict) -> None:
 
 def undo_answer(db: DB, jobs: Jobs, a: dict) -> None:
     """Undo the latest answer to an item (mis-click, or a grade you disagree with): void its evidence,
-    so the item can be answered again. Mastery is recomputed from what remains."""
+    so the item can be answered again. Mastery is recomputed from what remains. With ``checkId``: undo a lesson
+    check pair, pending or graded (SPEC §57)."""
+    if a.get("checkId") is not None:
+        from . import lesson_checks
+        c = db.one("SELECT id FROM lesson_checks WHERE id=? AND concept_id=? AND voided=0", (a["checkId"], a["conceptId"]))
+        if not c:
+            raise ActionError("nothing to undo")
+        lesson_checks.void_check(db, c["id"])
+        return
     cid, item_id = a["conceptId"], a["itemId"]
     with graph._writing(db):
         row = db.one("""SELECT id FROM evidence WHERE concept_id=? AND item_id=? AND kind='practice' AND voided=0
@@ -998,7 +1039,7 @@ def reset(db: DB, jobs: Jobs, a: dict) -> None:
 
 
 ACTIONS = {
-    "answer": answer, "explain": explain,
+    "answer": answer, "explain": explain, "startLessonCheck": start_lesson_check,
     "sessionLearnAgain": session_learn_again,
     "startSession": start_session, "sessionAnswer": session_answer, "sessionKnown": session_known, "sessionTeach": session_teach,
     "sessionAssessNow": session_assess_now, "sessionChoose": session_choose, "sessionRetry": session_retry, "deleteSession": delete_session,

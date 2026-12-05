@@ -1560,3 +1560,41 @@ API or the UI uses it yet. No model calls.
   level)` of the non-voided climb and lesson-check events recorded on this ladder, oldest first (UTC time, then id).
   It reads the events, never the profile. Events on other ladders and voided events do not appear; a branch without
   points has an empty list.
+
+  four tables and keep the marker, so later learning is never imported as legacy.
+
+## 57. Lesson checks: two questions per key part (2026-12-05)
+What it is for: the explain-back of a normal lesson checks each key part with two questions. Completion is stored,
+never derived from scores (`lesson_checks.py`). No UI yet; guidance, recovery and remedial lessons are step 6.
+
+- **Which cards**: only a card whose body has `keyParts` (a list, maybe empty). Older cards keep the single
+  explain-back question; its gradings, evidence and mastery do not change.
+- **Key parts** (`choose_key_parts(card, minutes)`): a lesson is long when it has at least 2 sections (with a
+  heading) or its `concepts.minutes` is at least 20. Long: 2 parts; short: 1. Marked ideas
+  (`keyParts[]: {id, title, what, for, sectionId?, node?}`) come first in card order, then distinct sections in card
+  order; a marked idea is not asked again through its section. Too few candidates: rejected. Each part has its own
+  "what" and "for" criteria; the whole lesson rubric is never used. The parts are stored once per card version
+  (`lesson_check_versions`), with a stable idea node: the supplied node, else a node of origin `lesson_check` (no
+  `concept_nodes` mapping, so goal deletion and graph pruning keep it).
+- **Attempts** (`lesson_checks`): one row per attempt: concept, card version, part id and title, node, attempt number,
+  status pending | passed | failed | needs_recovery. `start_attempt` resumes the open attempt or opens one on the
+  next part. The `explain` action with `{conceptId, lessonVersion, checkId, answers: {what, for}}` needs both answers
+  (15 characters each), saves two gradings with snapshots of the question (`What is it? <part>`,
+  `What is it for? <part>`) and its own rubric, then queues one grade job per answer. Again: rejected.
+- **Grading**: each job grades one answer from its snapshot with the existing grader; the score must be 0, 0.5 or 1.
+  A part passes only on (1,1), (1,0.5) or (0.5,1); missing grades fail. Undone or graded rows are never graded
+  again; the fallback never revives them.
+- **Next part**: after a failure the next attempt asks an unused part (a part without an attempt). When none is left
+  the version stores `recovery_part` and the last failed attempt becomes needs_recovery; new attempts are blocked.
+- **Completion and provenance**: a finished pair writes two knowledge events (source lesson_check, ref
+  `grading:<id>`, parent `lesson:<concept id>`): known on a pass, gap depth small on a failure. When every part
+  passed, the version is complete once and one evidence row with score 1 goes on the version's explain item.
+  Shared-node events from other sources never mark a part passed.
+- **New cards**: research may mark `keyParts` (title, sectionId, separate `what` and `for` criteria); every newly
+  written research card stores a `keyParts` list. Library and sibling cards that are reused keep their body.
+- **Undo** (`undoAnswer` with `{conceptId, checkId}`, pending or graded; `void_check`): voids the events of both gradings (`knowledge.void(ref)`), the gradings, the attempt and,
+  if it was a pass of a complete version, the completion evidence. Goal deletion voids lesson-check events first.
+- **State**: `snapshot().lessonChecks[conceptId]` (latest card version only): parts, attempts with pair and question
+  ids, grades, next part, complete, needs recovery, the fixed question texts. Rubrics stay hidden; `public_card`
+  keeps only part ids and titles. `lesson.view().lessonCheck` gives the same view for one lesson. Reads never start
+  attempts or call a model.
