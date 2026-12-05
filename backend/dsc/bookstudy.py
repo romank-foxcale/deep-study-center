@@ -25,7 +25,7 @@ import re
 import secrets
 from typing import TYPE_CHECKING
 
-from . import graph, mcq, practice, viz
+from . import graph, knowledge, mcq, practice, viz
 from .db import DB, dumps, loads, now
 
 if TYPE_CHECKING:
@@ -431,20 +431,27 @@ def on_session_done(db: DB, sid: str) -> None:
 
 
 def delete(db: DB, bid: str) -> None:
-    """Remove the book study and its hidden goal (lessons, cards, notes). Graph ideas other goals or books use stay."""
-    b = get(db, bid)
-    if not b:
-        return
+    """Remove the book study and its hidden goal (lessons, cards, notes). Graph ideas other goals or books use stay.
+    Linked study sessions stay as records, but the knowledge events of the book and of those sessions are voided, all
+    in one transaction (SPEC §56)."""
     from .seed import delete_goal
-    if b["goal_id"]:
-        delete_goal(db, b["goal_id"])
-    made = [r["node_id"] for r in db.q("SELECT node_id FROM book_nodes WHERE book_id=? AND created=1", (bid,))]
-    with db.tx():
+    from .session import knowledge_refs
+    with graph._writing(db):
+        b = get(db, bid)
+        if not b:
+            return
+        sids = [r["id"] for r in db.q("""SELECT session_id AS id FROM book_parts WHERE book_id=? AND session_id IS NOT NULL
+                                         UNION SELECT s.id FROM sessions s JOIN book_parts p ON p.id = s.book_part
+                                         WHERE p.book_id=?""", (bid, bid))]
+        knowledge.void(db, [f"bookstudy:{bid}", *(ref for sid in sids for ref in knowledge_refs(db, sid))])
+        if b["goal_id"]:
+            delete_goal(db, b["goal_id"])
+        made = [r["node_id"] for r in db.q("SELECT node_id FROM book_nodes WHERE book_id=? AND created=1", (bid,))]
         for t in ("book_nodes", "book_parts", "book_chapters"):
             db.conn.execute(f"DELETE FROM {t} WHERE book_id=?", (bid,))
         db.conn.execute("DELETE FROM books WHERE id=?", (bid,))
         _drop_unused(db, made)
-    graph.prune(db)
+        graph.prune(db)
 
 
 def _drop_unused(db: DB, nids: list[str]) -> None:
